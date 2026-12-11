@@ -10,6 +10,7 @@
 #include <AK/Array.h>
 #include <AK/ByteString.h>
 #include <AK/Function.h>
+#include <AK/HashTable.h>
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/Vector.h>
@@ -34,7 +35,9 @@
 
 #include <LibWebCommon/Page/QueuedInputEvent.h>
 #include <QCursor>
+#include <QElapsedTimer>
 #include <QImage>
+#include <QKeyEvent>
 #include <QPixmap>
 #include <QPointer>
 #include <QTimer>
@@ -147,6 +150,15 @@ public:
     virtual void hideEvent(QHideEvent*) override;
     virtual void focusInEvent(QFocusEvent*) override;
     virtual void focusOutEvent(QFocusEvent*) override;
+
+    Function<void(QString const&)> on_vim_browser_command;
+    Function<void(bool)> on_vim_navigation_activity_changed;
+    void start_keyboard_hints(bool new_tab);
+    void enter_keyboard_insert_mode();
+    void reset_vim_prefix();
+    void set_vim_editing_popup(QWidget*);
+    void cancel_vim_link_hints();
+
     void update_page_focus();
     virtual bool event(QEvent*) override;
 
@@ -314,6 +326,30 @@ private:
     bool m_follows_mouse_while_inactive { false };
 
     Optional<ByteString> m_tooltip_text;
+    QWidget* vim_popup_input_target() const;
+    bool vim_page_routing_enabled() const;
+    bool vim_editor_has_keys() const;
+    void update_vim_navigation_activity();
+    bool route_vim_key(QKeyEvent&);
+    bool handle_vim_key(QKeyEvent const&);
+    void schedule_vim_key_dispatch();
+    void drain_vim_keys();
+
+    char m_vim_hint_mode { 0 };
+    char m_vim_hint_prefix { 0 };
+    bool m_vim_field_focus_pending { false };
+    bool m_vim_leaving_editor { false };
+    bool m_vim_insert_mode { false };
+    bool m_vim_navigation_active { false };
+    QPointer<QWidget> m_vim_editing_popup;
+    bool m_vim_ime_composing { false };
+    bool m_vim_drain_scheduled { false };
+    bool m_vim_replaying_key { false };
+    QString m_keyboard_sequence;
+    QElapsedTimer m_vim_prefix;
+    Vector<OwnPtr<QKeyEvent>> m_vim_deferred_keys;
+    HashTable<int> m_vim_consumed_presses;
+
     QTimer m_tooltip_hover_timer;
 
     Gfx::IntSize m_viewport_size;

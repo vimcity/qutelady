@@ -348,6 +348,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     StringView stats_log_directory;
     Optional<StringView> profile_name;
     Optional<StringView> profile_path;
+    bool disable_vim_navigation = false;
     bool temporary_profile = false;
     bool allow_popups = false;
     bool disable_scripting = false;
@@ -456,6 +457,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
 #if !defined(AK_OS_ANDROID)
     args_parser.add_option(stats_log_directory, "Directory for process statistics (JSON lines)", "stats-log-dir", 0, "path");
     args_parser.add_option(profile_name, "Select or create a named profile", "profile", 0, "name");
+    args_parser.add_option(disable_vim_navigation, "Use standard page key handling", "no-keyboard-navigation", 0);
     args_parser.add_option(profile_path, "Use a self-contained profile at an absolute path", "profile-path", 0, "path");
     args_parser.add_option(temporary_profile, "Use a temporary profile that is removed on clean shutdown", "temporary-profile");
 #endif
@@ -607,6 +609,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     m_explicit_content_blocker_list_paths = move(content_blocker_list_paths);
 
     m_browser_options = {
+        .vim_navigation = !disable_vim_navigation,
         .urls = {},
         .raw_urls = move(raw_urls),
         .headless_mode = headless_mode,
@@ -794,7 +797,8 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
     // Every profile of this installation shares when it last checked for updates. A temporary profile only checks when
     // the user asks it to.
-    if (!m_browser_options.headless_mode.has_value() && !m_browser_options.webdriver_browser_endpoint.has_value()) {
+    if (!Core::Environment::has("LADYBIRD_DISABLE_UPDATE_CHECK"sv)
+        && !m_browser_options.headless_mode.has_value() && !m_browser_options.webdriver_browser_endpoint.has_value()) {
         m_update_checker = make<UpdateChecker>(LexicalPath::join(m_instance_data_directory, "UpdateCheck.json"sv).string());
         m_update_checker->on_result = [this](UpdateCheckResult const& result, UpdateCheckTrigger trigger) {
             display_update_check_result(result, trigger);
@@ -839,7 +843,7 @@ ErrorOr<void> Application::create_profile([[maybe_unused]] Optional<StringView> 
     profile_roots.cache = LexicalPath { profile_roots.cache }.parent().string();
 #endif
 
-    m_instance_data_directory = LexicalPath::join(profile_roots.data, "Ladybird"sv).string();
+    m_instance_data_directory = LexicalPath::join(profile_roots.data, "LadybirdKeyboard"sv).string();
 
 #if defined(AK_OS_ANDROID)
     m_profile = TRY(Profile::create_legacy(profile_roots));

@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <UI/Qt/KeyboardBindings.h>
+
 #include <AK/ByteString.h>
 #include <AK/Function.h>
 #include <AK/Platform.h>
@@ -89,6 +91,10 @@ public:
     static Hub::Application& hub() { return Hub::Application::the(); }
     static WebView::BrowserOptions const& browser_options() { return WebView::Application::browser_options(); }
 #endif
+
+    KeyboardBindings& keyboard_bindings() { return m_keyboard_bindings; }
+    QString reload_keyboard_bindings() { return m_keyboard_config_error = m_keyboard_bindings.load(m_keyboard_config_path); }
+    QString const& keyboard_config_error() const { return m_keyboard_config_error; }
 
     Optional<u16> devtools_port() const { return m_devtools_port; }
     URL::URL new_bug_report_url() const;
@@ -372,6 +378,9 @@ private:
 
     String m_command_line;
     Optional<u16> m_devtools_port;
+    KeyboardBindings m_keyboard_bindings;
+    QString m_keyboard_config_path;
+    QString m_keyboard_config_error;
     bool m_gpu_painting_enabled { true };
     bool m_cpu_painting_bar_dismissed { false };
 

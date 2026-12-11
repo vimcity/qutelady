@@ -47,7 +47,9 @@
 #include <QCalendarWidget>
 #include <QClipboard>
 #include <QColorDialog>
+#include <QCompleter>
 #include <QCursor>
+#include <QLineEdit>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDynamicPropertyChangeEvent>
@@ -204,6 +206,139 @@ void Tab::create_tab_shell()
     create_tab_context_menu();
 }
 
+void Tab::initialize_keyboard_controls(QBoxLayout& layout)
+{
+    m_keyboard_status = new QLabel(this);
+    m_keyboard_status->setTextFormat(Qt::PlainText);
+    m_keyboard_status->setContentsMargins(6, 0, 6, 0);
+    m_keyboard_status->setText(Application::the().keyboard_config_error());
+    layout.addWidget(m_keyboard_status);
+    m_keyboard_prompt = new QLineEdit(this);
+    m_keyboard_prompt->setObjectName("keyboardCommand");
+    m_keyboard_prompt->setAccessibleName(tr("Browser command"));
+    m_keyboard_prompt->setCompleter(new QCompleter(KeyboardBindings::names(), m_keyboard_prompt));
+    m_keyboard_prompt->installEventFilter(this);
+    m_keyboard_prompt->hide();
+    layout.addWidget(m_keyboard_prompt);
+    connect(m_keyboard_prompt, &QLineEdit::returnPressed, this, [this] {
+        auto command = m_keyboard_prompt->text();
+        m_keyboard_prompt->hide();
+        view().setFocus();
+        execute_keyboard_command(command);
+    });
+    m_view->on_vim_browser_command = [this](QString const& command) { execute_keyboard_command(command); };
+    m_view->on_vim_navigation_activity_changed = [this](bool active) {
+        auto const& error = Application::the().keyboard_config_error();
+        m_keyboard_status->setText(error.isEmpty() ? (active ? tr("NORMAL") : tr("INPUT")) : error);
+    };
+}
+
+void Tab::show_keyboard_prompt(QString const& initial)
+{
+    m_keyboard_prompt->setText(initial);
+    m_keyboard_prompt->show();
+    m_keyboard_prompt->setFocus();
+    m_keyboard_prompt->setCursorPosition(initial.size());
+}
+
+void Tab::execute_keyboard_command(QString const& text)
+{
+    auto command = KeyboardBindings::parse(text);
+    if (!command) {
+        m_keyboard_status->setText(tr("Unknown command: %1").arg(text));
+        return;
+    }
+    using enum KeyboardAction;
+    switch (command->action) {
+    case Hint:
+    case HintTab:
+        view().start_keyboard_hints(command->action == HintTab);
+        break;
+    case Insert:
+        view().enter_keyboard_insert_mode();
+        break;
+    case Left:
+        view().scroll_for_vim_navigation('h');
+        break;
+    case Down:
+        view().scroll_for_vim_navigation('j');
+        break;
+    case Up:
+        view().scroll_for_vim_navigation('k');
+        break;
+    case Right:
+        view().scroll_for_vim_navigation('l');
+        break;
+    case ScrollDown20:
+        view().scroll_for_vim_navigation('D');
+        break;
+    case ScrollUp20:
+        view().scroll_for_vim_navigation('U');
+        break;
+    case Top:
+        view().scroll_for_vim_navigation('g');
+        break;
+    case Bottom:
+        view().scroll_for_vim_navigation('G');
+        break;
+    case Back:
+        view().traverse_the_history_by_delta(-1);
+        break;
+    case Forward:
+        view().traverse_the_history_by_delta(1);
+        break;
+    case Reload:
+        view().reload();
+        break;
+    case NextTab:
+        m_window->open_next_tab();
+        break;
+    case PreviousTab:
+        m_window->open_previous_tab();
+        break;
+    case Close:
+        m_window->request_to_close_tab(tab_index());
+        break;
+    case Undo:
+        Application::the().reopen_recently_closed_tab(m_window);
+        break;
+    case Find:
+        show_find_in_page();
+        break;
+    case FindNext:
+        find_next();
+        break;
+    case FindPrevious:
+        find_previous();
+        break;
+    case Prompt:
+        show_keyboard_prompt({});
+        break;
+    case Open:
+    case OpenTab: {
+        if (command->argument.isEmpty()) {
+            show_keyboard_prompt(command->action == OpenTab ? "open -t " : "open ");
+            break;
+        }
+        auto destination = WebView::classify_user_input(ak_string_from_qstring(command->argument)).url;
+        if (!destination.has_value()) {
+            m_keyboard_status->setText(tr("Enter a URL or a local file path"));
+            break;
+        }
+        if (command->action == OpenTab)
+            m_window->new_tab_from_url(*destination, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
+        else
+            navigate(*destination);
+        break;
+    }
+    case ReloadConfig: {
+        auto error = Application::the().reload_keyboard_bindings();
+        m_keyboard_status->setText(error.isEmpty() ? tr("Keyboard bindings reloaded") : error);
+        break;
+    }
+    }
+}
+
 void Tab::initialize(Optional<u64> hub_view_id)
 {
     auto* tab_layout = static_cast<QBoxLayout*>(layout());
@@ -238,6 +373,8 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_hover_label->setAutoFillBackground(true);
 
     tab_layout->addWidget(m_view);
+    if (Application::browser_options().vim_navigation)
+        initialize_keyboard_controls(*tab_layout);
 
     // NB: A page can block many requests in a burst while it loads, so the open popover catches up with them at most
     //     ten times a second rather than for each one.
@@ -1574,6 +1711,17 @@ bool Tab::event(QEvent* event)
 
 bool Tab::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == m_keyboard_prompt && event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+        m_keyboard_prompt->hide();
+        view().setFocus();
+        return true;
+    }
+    if (m_bookmark_popover && watched == m_bookmark_popover) {
+        if (event->type() == QEvent::Show)
+            view().set_vim_editing_popup(m_bookmark_popover);
+        else if (event->type() == QEvent::Hide)
+            view().set_vim_editing_popup(nullptr);
+    }
     // NB: The hover text lets the pointer through, so it moves aside when the pointer comes near it.
     if (watched == m_view && event->type() == QEvent::MouseMove && !m_hover_text.isEmpty()
         && hover_text_belongs_on_right(static_cast<QMouseEvent*>(event)->position().toPoint()) != m_hover_text_is_on_right)
@@ -1663,6 +1811,7 @@ void Tab::show_bookmark_popover()
 
     if (!m_bookmark_popover) {
         m_bookmark_popover = new BookmarkPopover(this);
+        m_bookmark_popover->installEventFilter(this);
         m_bookmark_popover->on_remove = [this](Function<void()> const& remove) {
             m_location_edit->animate_trailing_action_change(LocationEdit::TrailingActionMotion::Fade, remove);
         };

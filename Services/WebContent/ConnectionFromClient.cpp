@@ -3373,6 +3373,9 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
                 //     works without surrounding text.
                 is_enabled = input_element->is_mutable();
                 is_sensitive = true;
+            } else if (input_element && (input_element->type_state() == Web::HTML::HTMLInputElement::TypeAttributeState::Email || input_element->type_state() == Web::HTML::HTMLInputElement::TypeAttributeState::Number)) {
+                // These fields accept typing but do not expose the text-selection API.
+                is_enabled = input_element->is_mutable();
             } else if (text_control->selection_applies()) {
                 auto value = text_control->relevant_value();
                 auto selection_start = text_control->selection_start();
@@ -3724,10 +3727,10 @@ void ConnectionFromClient::complete_js_console_input(Web::PageId page_id, u64 re
     async_did_complete_js_console_input(page_id, request_id, move(completion->matches), move(completion->match_prop));
 }
 
-void ConnectionFromClient::run_javascript(Web::PageId page_id, String js_source)
+void ConnectionFromClient::run_javascript(Web::PageId page_id, String js_source, Optional<u64> vim_hint_request)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->run_javascript(js_source);
+        page->run_javascript(js_source, vim_hint_request);
 }
 
 void ConnectionFromClient::did_open_dialog_in_another_process(Web::PageId page_id, Web::Page::PendingDialog dialog, Utf16String message)

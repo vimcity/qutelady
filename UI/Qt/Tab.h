@@ -42,6 +42,7 @@ class QColorDialog;
 class QDialog;
 class QFileDialog;
 class QMessageBox;
+class QLineEdit;
 class QTimer;
 class QVariantAnimation;
 
@@ -202,6 +203,11 @@ signals:
 
 private:
     void create_tab_shell();
+    void initialize_keyboard_controls(QBoxLayout&);
+    void execute_keyboard_command(QString const&);
+    void show_keyboard_prompt(QString const&);
+    QLineEdit* m_keyboard_prompt { nullptr };
+    QLabel* m_keyboard_status { nullptr };
     void create_tab_context_menu();
     void initialize(Optional<u64> hub_view_id);
     FindInPageWidget& ensure_find_in_page();

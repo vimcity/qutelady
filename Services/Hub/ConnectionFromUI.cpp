@@ -9,6 +9,7 @@
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
 #include <Hub/Proxies.h>
+#include <Hub/VimLinkHints.h>
 #include <LibCore/Environment.h>
 #include <LibCore/EventLoop.h>
 #include <LibHTTP/HeaderList.h>
@@ -636,6 +637,7 @@ Messages::HubServer::InitializeResponse ConnectionFromUI::initialize()
     state.blocks_pop_ups = Application::the().blocks_pop_ups();
     state.devtools_enabled = Application::the().devtools_enabled();
     state.sandbox_is_disabled = options.disable_sandbox == WebView::DisableSandbox::Yes;
+    state.vim_navigation = options.vim_navigation;
     state.gpu_painting_enabled = Application::the().compositor_gpu_painting_enabled();
     state.downloads = downloads();
     state.urls = options.urls;
@@ -1532,6 +1534,86 @@ void ConnectionFromUI::view_select_dropdown_closed(u64 view_id, Optional<u32> se
     if (auto* view = find_view(view_id)) {
         view->select_dropdown_closed(selected_item_id);
         view->push_state_to_ui();
+    }
+}
+
+void ConnectionFromUI::view_vim_link_hints(u64 view_id, u8 command, u8 first, u8 second)
+{
+    auto* view = find_view(view_id);
+    if (!view || !Application::browser_options().vim_navigation)
+        return;
+
+    auto is_label_letter = [](u8 letter) { return letter >= 'a' && letter <= 'z'; };
+    switch (command) {
+    case 'f':
+    case 't': {
+        bool browser_page = command == 'f' && view->url().scheme() == "about"sv;
+        view->run_javascript(MUST(String::formatted("{}('{}', {})", show_vim_link_hints_script,
+            static_cast<char>(command), browser_page ? "true"sv : "false"sv)));
+        break;
+    }
+    case 'x':
+        view->run_javascript("document[Symbol.for('ladybird.vimLinkHints')]?.cancel()"_string);
+        break;
+    case 'p':
+        if (is_label_letter(first)) {
+            view->run_javascript(MUST(String::formatted("document[Symbol.for('ladybird.vimLinkHints')]?.filter('{}')", static_cast<char>(first))));
+        } else if (!first) {
+            view->run_javascript("document[Symbol.for('ladybird.vimLinkHints')]?.filter('')"_string);
+        }
+        break;
+    case 's':
+    case 'T': {
+        if (!is_label_letter(first) || !is_label_letter(second))
+            return;
+        auto script = MUST(String::formatted("document[Symbol.for('ladybird.vimLinkHints')]?.select('{}{}')", static_cast<char>(first), static_cast<char>(second)));
+        using Action = WebView::WebContentPage::VimHintAction;
+        auto action = Action::CurrentTab;
+        if (command == 'T')
+            action = Action::NewTab;
+        view->page().select_vim_link_hint(script, action);
+        break;
+    }
+    }
+}
+
+void ConnectionFromUI::view_scroll_for_vim_navigation(u64 view_id, u8 command)
+{
+    auto* view = find_view(view_id);
+    if (!view)
+        return;
+
+    switch (command) {
+    case 'D':
+        view->run_javascript("void window.scrollBy(0, 800)"_string);
+        break;
+    case 'U':
+        view->run_javascript("void window.scrollBy(0, -800)"_string);
+        break;
+    case 'd':
+        view->run_javascript("void window.scrollBy(0, window.innerHeight / 2)"_string);
+        break;
+    case 'u':
+        view->run_javascript("void window.scrollBy(0, -window.innerHeight / 2)"_string);
+        break;
+    case 'h':
+        view->run_javascript("void window.scrollBy(-40, 0)"_string);
+        break;
+    case 'j':
+        view->run_javascript("void window.scrollBy(0, 40)"_string);
+        break;
+    case 'k':
+        view->run_javascript("void window.scrollBy(0, -40)"_string);
+        break;
+    case 'l':
+        view->run_javascript("void window.scrollBy(40, 0)"_string);
+        break;
+    case 'g':
+        view->run_javascript("void window.scrollTo(window.scrollX, 0)"_string);
+        break;
+    case 'G':
+        view->run_javascript("void window.scrollTo(window.scrollX, document.scrollingElement.scrollHeight)"_string);
+        break;
     }
 }
 

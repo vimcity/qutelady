@@ -56,6 +56,7 @@
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/WaylandPointerLock.h>
+#include <UI/Qt/KeyboardBindings.h>
 #include <UI/Qt/WebContentView.h>
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
 #    include <UI/Qt/WaylandPageSurface.h>
@@ -166,7 +167,15 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
     // Without that, the platform IME keeps the stale first-keystroke caret and surrounding text — and composition stops
     // after one character.
     on_input_method_state_change = [this] {
+        m_vim_field_focus_pending = false;
+        if (m_vim_leaving_editor && !input_method_state().is_enabled)
+            m_vim_insert_mode = false;
         updateMicroFocus();
+        update_vim_navigation_activity();
+    };
+
+    on_focus_changing_input_finished = [this] {
+        schedule_vim_key_dispatch();
     };
 
     setMouseTracking(true);
@@ -890,11 +899,242 @@ static bool is_browser_reserved_shortcut(QKeyEvent const& event, QWidget const& 
     return false;
 }
 
+void WebContentView::cancel_vim_link_hints()
+{
+    if (!m_vim_hint_mode)
+        return;
+    m_vim_hint_mode = 0;
+    m_vim_hint_prefix = 0;
+    update_vim_link_hints('x');
+}
+
+void WebContentView::set_vim_editing_popup(QWidget* popup)
+{
+    if (!Application::browser_options().vim_navigation)
+        return;
+    m_vim_editing_popup = popup;
+    if (popup) {
+        cancel_vim_link_hints();
+        reset_vim_prefix();
+        m_vim_deferred_keys.clear();
+    }
+    update_vim_navigation_activity();
+    // Qt can finish moving focus between the popup and the browser after Show/Hide.
+    QTimer::singleShot(0, this, &WebContentView::update_vim_navigation_activity);
+}
+
+QWidget* WebContentView::vim_popup_input_target() const
+{
+    if (!m_vim_editing_popup || !m_vim_editing_popup->isVisible())
+        return nullptr;
+    auto* active_popup = QApplication::activePopupWidget();
+    if (active_popup && active_popup != m_vim_editing_popup) {
+        // A combo box may have opened its own popup inside the bookmark editor.
+        return nullptr;
+    }
+    auto* focused = m_vim_editing_popup->focusWidget();
+    return focused ? focused : m_vim_editing_popup->focusProxy();
+}
+
+bool WebContentView::vim_page_routing_enabled() const
+{
+    return Application::browser_options().vim_navigation && on_vim_browser_command
+        && hasFocus() && isActiveWindow() && !m_vim_editing_popup
+        && !QApplication::activePopupWidget() && !is_page_covered_by_overlay()
+        && !m_compositor_layer_picker.has_value() && !is_node_picker_active();
+}
+
+bool WebContentView::vim_editor_has_keys() const
+{
+    return input_method_state().is_enabled || m_vim_ime_composing || m_vim_field_focus_pending;
+}
+
+void WebContentView::update_vim_navigation_activity()
+{
+    bool active = vim_page_routing_enabled() && (m_vim_hint_mode || (!vim_editor_has_keys() && !m_vim_insert_mode));
+    if (active == m_vim_navigation_active)
+        return;
+    m_vim_navigation_active = active;
+    if (on_vim_navigation_activity_changed)
+        on_vim_navigation_activity_changed(active);
+}
+
+void WebContentView::reset_vim_prefix()
+{
+    m_keyboard_sequence.clear();
+    m_vim_prefix.invalidate();
+}
+
+bool WebContentView::handle_vim_key(QKeyEvent const& event)
+{
+    if (m_vim_hint_mode) {
+        if (event.isAutoRepeat())
+            return true;
+        auto const modifiers = event.modifiers();
+        if (event.key() == Qt::Key_Escape && modifiers == Qt::NoModifier) {
+            cancel_vim_link_hints();
+            return true;
+        }
+        if (event.key() == Qt::Key_Backspace && modifiers == Qt::NoModifier) {
+            m_vim_hint_prefix = 0;
+            update_vim_link_hints('p');
+            return true;
+        }
+        if (modifiers == Qt::NoModifier && event.key() >= Qt::Key_A && event.key() <= Qt::Key_Z) {
+            auto letter = static_cast<char>('a' + event.key() - Qt::Key_A);
+            if (!m_vim_hint_prefix) {
+                m_vim_hint_prefix = letter;
+                update_vim_link_hints('p', letter);
+            } else {
+                // A foreground hint may focus an editor. Forward typing until WebContent reports its new focus.
+                m_vim_field_focus_pending = m_vim_hint_mode == 'f';
+                auto command = m_vim_hint_mode == 'f' ? 's' : m_vim_hint_mode - 'a' + 'A';
+                update_vim_link_hints(command, m_vim_hint_prefix, letter);
+                m_vim_hint_mode = 0;
+                m_vim_hint_prefix = 0;
+            }
+            return true;
+        }
+        cancel_vim_link_hints();
+        return false;
+    }
+
+    if (vim_editor_has_keys()) {
+        reset_vim_prefix();
+        return false;
+    }
+
+    if (event.key() == Qt::Key_Escape && event.modifiers() == Qt::NoModifier) {
+        bool handled = m_vim_insert_mode || !m_keyboard_sequence.isEmpty();
+        m_vim_insert_mode = false;
+        reset_vim_prefix();
+        return handled;
+    }
+
+    if (m_vim_insert_mode)
+        return false;
+
+    auto key = KeyboardBindings::key_text(event);
+    if (key.isEmpty()) {
+        if (event.key() != Qt::Key_Shift)
+            reset_vim_prefix();
+        return false;
+    }
+    if (m_vim_prefix.isValid() && m_vim_prefix.elapsed() >= 1000)
+        reset_vim_prefix();
+
+    bool prefix = false;
+    auto& bindings = Application::the().keyboard_bindings();
+    auto command = bindings.match(m_keyboard_sequence + key, prefix);
+    if (command.isEmpty() && !prefix && !m_keyboard_sequence.isEmpty()) {
+        reset_vim_prefix();
+        command = bindings.match(key, prefix);
+    }
+    if (prefix) {
+        if (!event.isAutoRepeat()) {
+            m_keyboard_sequence += key;
+            m_vim_prefix.start();
+        }
+        return true;
+    }
+    reset_vim_prefix();
+    if (command.isEmpty())
+        return false;
+    // Hints and insert mode must own the very next key, even within the same Qt event batch.
+    if (command == "hint" || command == "hint-tab" || command == "mode-insert" || command.startsWith("scroll-")) {
+        if (!event.isAutoRepeat() || command.startsWith("scroll-"))
+            on_vim_browser_command(command);
+        return true;
+    }
+    if (!event.isAutoRepeat()) {
+        // Tab and focus changes can destroy this view during Qt key dispatch.
+        QTimer::singleShot(0, this, [this, command] {
+            if (vim_page_routing_enabled() && !vim_editor_has_keys())
+                on_vim_browser_command(command);
+        });
+    }
+    return true;
+}
+
+void WebContentView::start_keyboard_hints(bool new_tab)
+{
+    m_vim_hint_mode = new_tab ? 't' : 'f';
+    m_vim_hint_prefix = 0;
+    update_vim_link_hints(m_vim_hint_mode);
+    update_vim_navigation_activity();
+}
+
+void WebContentView::enter_keyboard_insert_mode()
+{
+    m_vim_insert_mode = true;
+    update_vim_navigation_activity();
+}
+
+bool WebContentView::route_vim_key(QKeyEvent& event)
+{
+    if (!vim_page_routing_enabled())
+        return false;
+
+    if (m_vim_replaying_key || (m_vim_deferred_keys.is_empty() && !has_pending_focus_changing_input())) {
+        if (event.type() == QEvent::KeyRelease) {
+            bool handled = m_vim_consumed_presses.contains(event.key());
+            if (!event.isAutoRepeat())
+                m_vim_consumed_presses.remove(event.key());
+            return handled;
+        }
+        if (!event.isAutoRepeat())
+            m_vim_consumed_presses.remove(event.key());
+        bool handled = handle_vim_key(event);
+        update_vim_navigation_activity();
+        if (!handled)
+            return event.isAutoRepeat() && m_vim_consumed_presses.contains(event.key());
+        m_vim_consumed_presses.set(event.key());
+        return true;
+    }
+
+    m_vim_deferred_keys.append(adopt_own(*event.clone()));
+    schedule_vim_key_dispatch();
+    return true;
+}
+
+void WebContentView::schedule_vim_key_dispatch()
+{
+    if (m_vim_drain_scheduled || m_vim_deferred_keys.is_empty() || has_pending_focus_changing_input())
+        return;
+
+    m_vim_drain_scheduled = true;
+    QTimer::singleShot(0, this, &WebContentView::drain_vim_keys);
+}
+
+void WebContentView::drain_vim_keys()
+{
+    m_vim_drain_scheduled = false;
+    if (m_vim_deferred_keys.is_empty() || has_pending_focus_changing_input())
+        return;
+
+    auto event = m_vim_deferred_keys.take_first();
+    m_vim_replaying_key = true;
+    if (event->type() == QEvent::KeyPress)
+        keyPressEvent(event.ptr());
+    else
+        keyReleaseEvent(event.ptr());
+    m_vim_replaying_key = false;
+
+    schedule_vim_key_dispatch();
+}
+
 void WebContentView::keyPressEvent(QKeyEvent* event)
 {
     // NB: Escape is the default unlock gesture of a locked pointer, which the view takes ahead of the shortcuts below.
     if (pointer_is_locked() && event->key() == Qt::Key_Escape) {
         enqueue_native_event(Web::KeyEvent::Type::KeyDown, *event);
+        event->accept();
+        return;
+    }
+
+    // Qt normally dispatches popup input directly. Honor the popup focus even if an event reaches the page view.
+    if (auto* target = vim_popup_input_target()) {
+        QApplication::sendEvent(target, event);
         event->accept();
         return;
     }
@@ -916,7 +1156,13 @@ void WebContentView::keyPressEvent(QKeyEvent* event)
         return;
     }
 
-    if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier && is_loading()) {
+    if (route_vim_key(*event)) {
+        event->accept();
+        return;
+    }
+
+    if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier && is_loading()
+        && (!Application::browser_options().vim_navigation || (!input_method_state().is_enabled && !m_vim_ime_composing && !m_vim_field_focus_pending))) {
         stop_loading();
         event->accept();
         return;
@@ -929,16 +1175,34 @@ void WebContentView::keyPressEvent(QKeyEvent* event)
 
 void WebContentView::keyReleaseEvent(QKeyEvent* event)
 {
+    // Qt normally dispatches popup input directly. Honor the popup focus even if an event reaches the page view.
+    if (auto* target = vim_popup_input_target()) {
+        QApplication::sendEvent(target, event);
+        event->accept();
+        return;
+    }
+
     if (m_compositor_layer_picker.has_value() || is_node_picker_active()) {
         event->accept();
         return;
     }
 
+    if (route_vim_key(*event)) {
+        event->accept();
+        return;
+    }
     enqueue_native_event(Web::KeyEvent::Type::KeyUp, *event);
 }
 
 void WebContentView::inputMethodEvent(QInputMethodEvent* event)
 {
+    // Qt normally dispatches popup input directly. Honor the popup focus even if an event reaches the page view.
+    if (auto* target = vim_popup_input_target()) {
+        QApplication::sendEvent(target, event);
+        event->accept();
+        return;
+    }
+
     if (is_node_picker_active()) {
         event->accept();
         return;
@@ -947,12 +1211,16 @@ void WebContentView::inputMethodEvent(QInputMethodEvent* event)
     if (!event->commitString().isEmpty() || event->replacementLength() != 0)
         commit_text_from_input_method(utf16_string_from_qstring(event->commitString()), event->replacementStart(), event->replacementLength());
 
+    m_vim_ime_composing = !event->preeditString().isEmpty();
+    update_vim_navigation_activity();
     set_marked_text_from_input_method(utf16_string_from_qstring(event->preeditString()));
     event->accept();
 }
 
 QVariant WebContentView::inputMethodQuery(Qt::InputMethodQuery query) const
 {
+    if (auto* target = vim_popup_input_target())
+        return target->inputMethodQuery(query);
     if (auto result = input_method_query_for_state(input_method_state(), query, device_pixel_ratio()); result.isValid())
         return result;
     return WebContentViewBase::inputMethodQuery(query);
@@ -1207,6 +1475,7 @@ void WebContentView::mouseMoveEvent(QMouseEvent* event)
 
 void WebContentView::mousePressEvent(QMouseEvent* event)
 {
+    cancel_vim_link_hints();
     if (m_compositor_layer_picker.has_value()) {
         if (event->button() == Qt::MouseButton::LeftButton) {
             auto position = node_picker_position_for(*event);
@@ -1267,6 +1536,7 @@ void WebContentView::mouseReleaseEvent(QMouseEvent* event)
 
 void WebContentView::wheelEvent(QWheelEvent* event)
 {
+    cancel_vim_link_hints();
     if (is_node_picker_active()) {
         event->accept();
         return;
@@ -1383,6 +1653,12 @@ void WebContentView::focusOutEvent(QFocusEvent*)
     //     view has the focus again by then. So it is told to exit pointer lock, as the view lets go of the pointer.
     if (pointer_is_locked())
         give_up_pointer_lock();
+    cancel_vim_link_hints();
+    reset_vim_prefix();
+    m_vim_ime_composing = false;
+    m_vim_field_focus_pending = false;
+    m_vim_leaving_editor = false;
+    m_vim_deferred_keys.clear();
     update_page_focus();
 }
 
@@ -1392,6 +1668,7 @@ void WebContentView::update_page_focus()
     // individual events, evaluate the resulting focus state once they have all arrived.
     QTimer::singleShot(0, this, [this] {
         set_has_system_focus(hasFocus());
+        update_vim_navigation_activity();
     });
 }
 
@@ -1410,6 +1687,7 @@ Optional<WebContentView::Paintable> WebContentView::current_paintable() const
 
 void WebContentView::schedule_repaint()
 {
+    update_vim_navigation_activity();
 #if defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
 #    ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     release_retired_backing_stores_no_longer_painted();
@@ -2784,6 +3062,7 @@ void WebContentView::start_compositor_layer_picker(CompositorLayerPicker picker)
 {
     stop_compositor_layer_picker();
     m_compositor_layer_picker = AK::move(picker);
+    update_vim_navigation_activity();
     setCursor(Qt::CrossCursor);
     // The page takes the Escape key that cancels the picking.
     window()->activateWindow();
@@ -2796,6 +3075,7 @@ void WebContentView::stop_compositor_layer_picker()
         return;
     m_compositor_layer_picker.clear();
     unsetCursor();
+    update_vim_navigation_activity();
 }
 
 Web::DevicePixelPoint WebContentView::node_picker_position_for(QSinglePointEvent const& event) const
@@ -3114,6 +3394,12 @@ void WebContentView::enqueue_native_event(Web::KeyEvent::Type type, QKeyEvent co
 
     auto web_event = to_web_event();
     web_event.physical_key = get_physical_key_from_qt_key_event(event);
+    if (type == Web::KeyEvent::Type::KeyDown) {
+        m_vim_leaving_editor = Application::browser_options().vim_navigation && event.key() == Qt::Key_Escape
+            && event.modifiers() == Qt::NoModifier && !event.isAutoRepeat() && !m_vim_ime_composing
+            && (input_method_state().is_enabled || m_vim_field_focus_pending);
+        web_event.vim_blur_editor_on_unhandled_escape = m_vim_leaving_editor;
+    }
 #ifdef AK_OS_MACOS
     if (type == Web::KeyEvent::Type::KeyDown) {
         auto binding = m_native_text_editing_bindings.commands_for_key_event(event);
