@@ -1041,7 +1041,7 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
     if (command.isEmpty())
         return false;
     // Hints and insert mode must own the very next key, even within the same Qt event batch.
-    if (command == "hint" || command == "hint-tab" || command == "mode-insert" || command.startsWith("scroll-")) {
+    if (command == "hint" || command == "hint-tab" || command == "hint-background" || command == "mode-insert" || command.startsWith("scroll-")) {
         if (!event.isAutoRepeat() || command.startsWith("scroll-"))
             on_vim_browser_command(command);
         return true;
@@ -1056,9 +1056,9 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
     return true;
 }
 
-void WebContentView::start_keyboard_hints(bool new_tab)
+void WebContentView::start_keyboard_hints(KeyboardAction action)
 {
-    m_vim_hint_mode = new_tab ? 't' : 'f';
+    m_vim_hint_mode = action == KeyboardAction::Hint ? 'f' : action == KeyboardAction::HintTab ? 't' : 'b';
     m_vim_hint_prefix = 0;
     update_vim_link_hints(m_vim_hint_mode);
     update_vim_navigation_activity();

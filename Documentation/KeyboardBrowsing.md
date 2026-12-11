@@ -4,6 +4,7 @@ Open the packaged `Build/Ladybird Keyboard.app` in Finder. Finder identifies the
 
 | Keys in a page | Action |
 | --- | --- |
+| `;b`, then a two-letter label | Open a link in a background tab and keep reading this page |
 | `f`, then a two-letter label | Follow a link, focus a field or activate a control |
 | `F`, then a label | Open the link in a new tab |
 | `i`, Escape | Enter insert mode or return to normal mode. Editors receive ordinary typing. |
@@ -22,6 +23,24 @@ Open the packaged `Build/Ladybird Keyboard.app` in Finder. Finder identifies the
 | `/`, `n`, `N` | Find, next match or previous match |
 | `,r` | Reload bindings for every tab in this profile |
 | `,P`, `,p` | Send the current hostname to the installed Raycast-compatible Bitwarden search or Touch ID command. The launcher handles vault access. |
+
+## Everyday navigation
+
+| Keys or command | Action |
+| --- | --- |
+| `go`, `gO` | Edit the current URL in the palette, then open it here or in a new tab |
+| `gu`, `gU` | Open the parent directory of an HTTP(S) URL here or in a new tab |
+| `:open -b URL` | Open a background tab. The same prompt searches bookmarks and history |
+| `gt`, `g0`, `g$` | Pick a tab, go to the first tab, or go to the last by position |
+| `gC`, `gJ`, `gK` | Clone the tab or move it one position right or left |
+| `,h` | Hide the tab strip in this window. Press again to show tabs whenever two or more are open. In vertical layouts this controls the tab list inside the sidebar |
+| `+`, `-`, `=` | Zoom in, zoom out, reset to 100% |
+| `R`, `gf`, `:tab-mute` | Reload bypassing the cache, view source, toggle page audio |
+| `Ctrl-P`, `Ctrl-N` in the palette | Recall previous or next commands with the physical Control key. Going forward to the end restores your draft |
+| `:q`, `:quit` | Close this window, or quit the browser |
+| `:wq`, `:wqa` | Save this window’s web URLs to the named session `main` and close it, or save all normal windows to one list and quit |
+
+Save-and-close requires a successful write and uses Ladybird’s regular window-close checks. The named list contains web URLs and restores through `:sl`. Command recall keeps the latest fifty entries in memory per tab and clears them when the tab closes.
 
 ## Use the palette
 
@@ -50,6 +69,10 @@ For example, this profile makes `d` close a tab, unbinds `x`, and adds two perso
 ```
 
 Aliases expand once and can take trailing arguments. For example, `:qm work` opens the quickmark named work. The built-in aliases include `qm`, `qmt`, `qma`, `t`, `tab-focus`, `ss`, `sb` and `sl`. Use an empty string to remove an alias. Commands and bindings update together on reload. Commands such as `:open -t https://example.org/?q=a;b` treat everything after the open option as the destination. The initial map supports case-sensitive printable keys, sequences up to 16 characters and `<Ctrl-Tab>`. Shift-Tab traverses page fields. Edit the JSON file to persist changes.
+
+## YouTube declutter
+
+The [YouTube filter list](Examples/youtube-declutter.txt) works in Ladybird's built-in content blocker. Open `:open about:settings#blocking` to edit the custom filters. The rules target the desktop and mobile YouTube hosts. They hide comments, the watch sidebar, the home feed and selected overlays. Channel feeds keep their own grids. This covers the CSS portion of the original userscript. Video playback coordination and text-based recommendations need other behavior.
 
 ## External userscripts
 

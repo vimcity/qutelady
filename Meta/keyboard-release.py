@@ -96,6 +96,7 @@ def main():
     subprocess.run(["cmake", "--build", "Build/release", "--target", "ladybird", "--parallel", "2"],
                    cwd=candidate, env=env, check=True)
     subprocess.run([sys.executable, "Tests/UI/Qt/check-keyboard-hints.py", BROWSER], cwd=candidate, check=True)
+    subprocess.run([sys.executable, "Tests/UI/Qt/check-keyboard-content-filters.py", BROWSER], cwd=candidate, check=True)
     subprocess.run(["cmake", "--build", "Build/release", "--target", "TestUIQt", "TestKeyboardBrowser",
                     "--parallel", "2"], cwd=candidate, env=env, check=True)
     checks = subprocess.run(["Build/release/bin/TestUIQt", "keyboard_*"], cwd=candidate, check=True,

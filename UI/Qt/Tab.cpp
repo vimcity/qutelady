@@ -293,7 +293,8 @@ void Tab::execute_keyboard_command(QString const& text)
     switch (command->action) {
     case Hint:
     case HintTab:
-        view().start_keyboard_hints(command->action == HintTab);
+    case HintBackground:
+        view().start_keyboard_hints(command->action);
         break;
     case Insert:
         view().enter_keyboard_insert_mode();
@@ -325,6 +326,12 @@ void Tab::execute_keyboard_command(QString const& text)
     case Reload:
         view().reload();
         break;
+    case ReloadBypass:
+        view().reload(WebView::BypassCache::Yes);
+        break;
+    case Mute:
+        view().toggle_page_mute_state();
+        break;
     case NextTab:
         m_window->open_next_tab();
         break;
@@ -354,9 +361,10 @@ void Tab::execute_keyboard_command(QString const& text)
         show_keyboard_prompt({});
         break;
     case Open:
+    case OpenBackground:
     case OpenTab: {
         if (command->argument.isEmpty()) {
-            show_keyboard_prompt(command->action == OpenTab ? "open -t " : "open ");
+            show_keyboard_prompt(Application::the().keyboard_bindings().expand_alias(text.trimmed()) + " ");
             break;
         }
         auto input = ak_string_from_qstring(command->argument);
@@ -369,12 +377,75 @@ void Tab::execute_keyboard_command(QString const& text)
             m_keyboard_status->setText(tr("Enter a URL or a local file path"));
             break;
         }
-        if (command->action == OpenTab)
+        if (command->action == OpenBackground)
+            m_window->create_deferred_tab(*destination, BrowserWindow::TabLocation::after_current_tab());
+        else if (command->action == OpenTab)
             m_window->new_tab_from_url(*destination, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
         else
             navigate(*destination);
         break;
     }
+    case EditUrl:
+    case EditUrlTab: {
+        auto address = QUrl(qstring_from_ak_string(url().serialize())).adjusted(QUrl::RemoveUserInfo).toEncoded();
+        show_keyboard_prompt((command->action == EditUrlTab ? "open -t " : "open ") + QString::fromUtf8(address));
+        break;
+    }
+    case ParentUrl:
+    case ParentUrlTab: {
+        auto parent = KeyboardBindings::parent_url(QUrl(qstring_from_ak_string(url().serialize())));
+        if (parent.isEmpty()) {
+            m_keyboard_status->setText(tr("Parent navigation requires an HTTP(S) page"));
+            break;
+        }
+        execute_keyboard_command((command->action == ParentUrlTab ? "open -t " : "open ") + QString::fromUtf8(parent.toEncoded()));
+        break;
+    }
+    case ZoomIn:
+        view().zoom_in();
+        break;
+    case ZoomOut:
+        view().zoom_out();
+        break;
+    case ZoomReset:
+        view().reset_zoom();
+        break;
+    case ViewSource:
+        if (view().can_view_source())
+            view().view_source();
+        break;
+    case ToggleTabs:
+        m_window->tab_widget().cycle_keyboard_tabs();
+        break;
+    case SaveClose:
+    case SaveQuit: {
+        auto* recovery = Application::the().keyboard_recovery();
+        if (!recovery || m_window->is_private() == WebView::IsPrivate::Yes) {
+            m_keyboard_status->setText(tr("Save and close requires a normal persistent profile"));
+            break;
+        }
+        auto urls = m_window->keyboard_session_urls();
+        if (command->action == SaveQuit) {
+            for (auto* widget : QApplication::topLevelWidgets()) {
+                auto* window = qobject_cast<BrowserWindow*>(widget);
+                if (window && window != m_window && window->isVisible())
+                    urls.append(window->keyboard_session_urls());
+            }
+        }
+        auto error = recovery->save_session("main", urls, true);
+        if (!error.isEmpty()) {
+            m_keyboard_status->setText(error);
+            break;
+        }
+        [[fallthrough]];
+    }
+    case CloseWindow:
+    case Quit:
+        if (command->action == Quit || command->action == SaveQuit)
+            Application::the().quit();
+        else
+            m_window->close();
+        break;
     case TabFocus: {
         if (command->argument == "last") {
             m_window->activate_last_tab();
@@ -382,6 +453,8 @@ void Tab::execute_keyboard_command(QString const& text)
         }
         bool ok = false;
         int number = command->argument.toInt(&ok);
+        if (ok && number == -1)
+            number = m_window->tab_count();
         if (ok && number >= 1 && number <= m_window->tab_count())
             m_window->activate_tab(number - 1);
         else

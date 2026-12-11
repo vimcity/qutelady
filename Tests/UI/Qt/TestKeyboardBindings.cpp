@@ -47,6 +47,14 @@ TEST_CASE(keyboard_bindings_reload_atomically)
     EXPECT(Ladybird::KeyboardBindings::parse("quickmark-load -t two words")->argument == "two words");
     EXPECT(Ladybird::KeyboardBindings::parse("scroll-down 35")->count == 35);
     EXPECT(!Ladybird::KeyboardBindings::parse("scroll-up -1"));
+    EXPECT(bindings.match(";b", prefix) == "hint-background");
+    EXPECT(bindings.match("gO", prefix) == "edit-url -t");
+    EXPECT(bindings.expand_alias("wq") == "save-close");
+    EXPECT(bindings.expand_alias("wqa") == "save-quit");
+    EXPECT(Ladybird::KeyboardBindings::parse("open -b one two")->argument == "one two");
+    EXPECT(Ladybird::KeyboardBindings::parent_url(QUrl("https://name:secret@example.test:8080/a%2Fb/c/?q=1#x")).toEncoded() == "https://example.test:8080/a%2Fb/");
+    EXPECT(Ladybird::KeyboardBindings::parent_url(QUrl("https://example.test/x")).toEncoded() == "https://example.test/");
+    EXPECT(Ladybird::KeyboardBindings::parent_url(QUrl("about:settings")).isEmpty());
     auto lookup = Ladybird::KeyboardBindings::vault_lookup_url(QUrl("https://user:secret@example.test:8443/login?token=value#fragment"), false);
     EXPECT(lookup.toEncoded() == "raycast://extensions/jomifepe/bitwarden/search?fallbackText=example.test");
     EXPECT(Ladybird::KeyboardBindings::vault_lookup_url(QUrl("about:settings"), true).isEmpty());

@@ -99,6 +99,7 @@ public:
     enum class VimHintAction : u8 {
         CurrentTab,
         NewTab,
+        BackgroundTab,
     };
     void select_vim_link_hint(String const&, VimHintAction);
     String dump_process_tree() const;

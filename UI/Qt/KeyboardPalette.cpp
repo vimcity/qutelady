@@ -120,6 +120,8 @@ KeyboardPalette::KeyboardPalette(Tab& tab, QBoxLayout& layout, std::function<voi
 
 void KeyboardPalette::begin(QString const& initial)
 {
+    m_history_position = m_history.size();
+    m_history_draft.clear();
     setText(initial);
     show();
     setFocus();
@@ -152,8 +154,9 @@ void KeyboardPalette::refresh()
     auto verb = first_space < 0 ? input : input.left(first_space);
     auto prefix = verb + " ";
     auto query = first_space < 0 ? QString {} : input.mid(first_space + 1).trimmed();
-    if ((verb == "open" || verb == "quickmark-load") && (query == "-t" || query.startsWith("-t "))) {
-        prefix += "-t ";
+    auto option = query.section(' ', 0, 0);
+    if (((verb == "open" || verb == "quickmark-load") && option == "-t") || (verb == "open" && option == "-b")) {
+        prefix += option + ' ';
         query = query.mid(2).trimmed();
     }
     auto matches = [&](QString const& value) { return value.contains(query, Qt::CaseInsensitive); };
@@ -232,6 +235,11 @@ void KeyboardPalette::accept_row()
         }
         command = "tab " + QString::number(index + 1);
     }
+    if (!command.isEmpty() && (m_history.isEmpty() || m_history.last() != command)) {
+        if (m_history.size() == 50)
+            m_history.removeFirst();
+        m_history.append(command);
+    }
     dismiss();
     m_tab.view().setFocus();
     m_submit(command);
@@ -252,6 +260,19 @@ bool KeyboardPalette::event(QEvent* event)
 void KeyboardPalette::keyPressEvent(QKeyEvent* event)
 {
     int key = event->key();
+#ifdef Q_OS_MACOS
+    constexpr auto control_key = Qt::MetaModifier;
+#else
+    constexpr auto control_key = Qt::ControlModifier;
+#endif
+    if (event->modifiers() == control_key && (key == Qt::Key_P || key == Qt::Key_N)) {
+        if (m_history_position == m_history.size())
+            m_history_draft = text();
+        auto step = key == Qt::Key_P ? -1 : 1;
+        m_history_position = qBound<qsizetype>(0, m_history_position + step, m_history.size());
+        setText(m_history_position == m_history.size() ? m_history_draft : m_history.at(m_history_position));
+        return;
+    }
     if (key == Qt::Key_Escape) {
         dismiss();
         m_tab.view().setFocus();

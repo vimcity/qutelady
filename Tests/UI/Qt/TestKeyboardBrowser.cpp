@@ -87,6 +87,33 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     };
     if (!ready("Home") || !view.hasFocus() || !view.isActiveWindow())
         return Error::from_string_literal("Local fixture or hidden Qt focus unavailable");
+    auto* initial = window.current_tab();
+    auto* strip = window.findChild<QWidget*>("LadybirdTabStrip");
+    if (!strip || !strip->isVisible())
+        return Error::from_string_literal("Fixture started without a horizontal tab strip");
+    auto toggle_tabs = [&] {
+        key(view, Qt::Key_Comma, ",");
+        key(view, Qt::Key_H, "h");
+    };
+    toggle_tabs();
+    if (!QTest::qWaitFor([&] { return !strip->isVisible(); }, 3000))
+        return Error::from_string_literal("Tab strip toggle did not hide it");
+    toggle_tabs();
+    key(view, Qt::Key_Semicolon, ";");
+    key(view, Qt::Key_B, "b");
+    key(view, Qt::Key_A, "a");
+    key(view, Qt::Key_A, "a");
+    auto form_url = *ak_url_from_qurl(QUrl::fromLocalFile(fixture.filePath("form.html")));
+    if (!QTest::qWaitFor([&] { return window.tab_count() == 2 && window.tab_at(1)->url() == form_url; }, 7000)) {
+        warnln("Background hint: tabs={}, current={}, URL={}, strip={}", window.tab_count(), window.tab_index(window.current_tab()), window.tab_at(window.tab_count() - 1)->url(), strip->isVisible());
+        return Error::from_string_literal("Background hint did not produce expected tab URL");
+    }
+    if (window.current_tab() != initial || !strip->isVisible())
+        return Error::from_string_literal("Background hint lost focus or failed to reveal multiple tabs");
+    window.close_tab_without_keeping_it(1);
+    if (strip->isVisible() || !window.toolbar().isVisible())
+        return Error::from_string_literal("Single-tab mode failed to retain the address toolbar");
+    view.setFocus();
     select_hint(view);
     if (!ready("Form"))
         return Error::from_string_literal("Hint did not follow link");
@@ -163,6 +190,36 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         editor->setText(value);
         key(*editor, Qt::Key_Return);
     };
+    auto start_zoom = first->view().zoom_level();
+    command("zoom-in");
+    if (!QTest::qWaitFor([&] { return first->view().zoom_level() > start_zoom; }, 4000))
+        return Error::from_string_literal("Zoom-in failed to change page zoom");
+    command("zoom");
+    if (!QTest::qWaitFor([&] { return first->view().zoom_level() == 1.0; }, 4000))
+        return Error::from_string_literal("Zoom reset did not return to 100%");
+    command("edit-url -t");
+    if (!editor->hasFocus() || !editor->text().startsWith("open -t file:") || !editor->text().endsWith("/form.html"))
+        return Error::from_string_literal("Edit URL lost the current address");
+    editor->setText("unfinished");
+#ifdef Q_OS_MACOS
+    constexpr auto physical_control = Qt::MetaModifier;
+#else
+    constexpr auto physical_control = Qt::ControlModifier;
+#endif
+    key(*editor, Qt::Key_P, {}, physical_control);
+    if (editor->text() != "edit-url -t")
+        return Error::from_string_literal("Command recall did not retrieve the previous command");
+    key(*editor, Qt::Key_N, {}, physical_control);
+    if (editor->text() != "unfinished")
+        return Error::from_string_literal("Command recall lost the draft");
+    key(*editor, Qt::Key_Escape);
+    command("wq");
+    if (!window.isVisible() || app->is_quit_in_progress())
+        return Error::from_string_literal("Save-and-close proceeded without recoverable URLs");
+    command("open -b " + QUrl::fromLocalFile(fixture.filePath("home.html")).toString());
+    if (window.current_tab() != first || window.tab_count() != 3)
+        return Error::from_string_literal("Open -b did not create a background tab");
+    window.close_tab_without_keeping_it(window.tab_index(first) + 1);
     command("tab-move end");
     if (window.tab_at(1) != first)
         return Error::from_string_literal("Tab did not move to end");
@@ -240,6 +297,34 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     static_cast<Ladybird::KeyboardPalette*>(private_editor)->begin("open palette-history");
     if (private_rows->count() != 0)
         return Error::from_string_literal("Normal history appeared in private palette");
+    // Save across normal windows while a private window holds an independently identifiable URL.
+    private_window.create_deferred_tab(*ak_url_from_qurl(QUrl("http://127.0.0.1:1/private")), Ladybird::BrowserWindow::TabLocation::end());
+    auto& extra = app->new_window({ *private_url }, app->configuration_for_new_window(),
+        Ladybird::BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, Ladybird::ShowWindow::No);
+    extra.setAttribute(Qt::WA_DontShowOnScreen);
+    extra.setAttribute(Qt::WA_ShowWithoutActivating);
+    extra.show();
+    if (!QTest::qWaitFor([&] { return extra.current_tab() && extra.current_tab()->title() == "Home" && !extra.current_tab()->is_loading(); }, 10000))
+        return Error::from_string_literal("Extra fixture failed to load");
+    auto extra_url = QUrl("http://127.0.0.1:1/extra");
+    extra.create_deferred_tab(*ak_url_from_qurl(extra_url), Ladybird::BrowserWindow::TabLocation::end());
+    auto* extra_prompt = static_cast<Ladybird::KeyboardPalette*>(extra.current_tab()->findChild<QLineEdit*>("keyboardCommand"));
+    if (!extra_prompt)
+        return Error::from_string_literal("Extra window command palette missing");
+    extra_prompt->begin("wqa");
+    key(*extra_prompt, Qt::Key_Return);
+    auto saved = app->keyboard_recovery()->read_session("main");
+    if (saved.size() != 2 || !saved.contains(extra_url) || !saved.contains(QUrl("http://127.0.0.1:1/deferred")) || !app->is_quit_in_progress())
+        return Error::from_string_literal("Save-and-quit failed to capture only normal windows before native quit");
+    if (!QTest::qWaitFor([] {
+            for (auto* widget : QApplication::topLevelWidgets()) {
+                if (qobject_cast<Ladybird::BrowserWindow*>(widget) && widget->isVisible())
+                    return false;
+            }
+            return true;
+        }, 10000))
+        return Error::from_string_literal("Native close checks did not finish closing the fixture windows");
+    outln("PASS background link hint, conditional tab strip, zoom, edit URL, command recall, background open, failed-save protection, multi-window save-and-quit");
     outln("PASS palette discovery, tab selection and move, pin toggle, history, bookmarks, private history exclusion, quickmarks, aliases, script picker, deferred tab capture, named session restore and repeat load, Escape");
     outln("PASS Qt keyboard routing, link hint, email, password, contenteditable, Escape, :open -t, close, undo");
     return 0;

@@ -22,6 +22,9 @@ struct CommandDefinition {
 
 static constexpr CommandDefinition commands[] = {
     { "hint", KeyboardAction::Hint, "f" },
+    { "hint-background", KeyboardAction::HintBackground, ";b" },
+    { "reload -f", KeyboardAction::ReloadBypass, "R" },
+    { "tab-mute", KeyboardAction::Mute, nullptr },
     { "hint-tab", KeyboardAction::HintTab, "F" },
     { "mode-insert", KeyboardAction::Insert, "i" },
     { "scroll-left", KeyboardAction::Left, "h" },
@@ -65,6 +68,20 @@ static constexpr CommandDefinition commands[] = {
     { "help", KeyboardAction::Help, nullptr },
     { "command", KeyboardAction::Prompt, ":" },
     { "open", KeyboardAction::Open, "o" },
+    { "edit-url", KeyboardAction::EditUrl, "go" },
+    { "edit-url -t", KeyboardAction::EditUrlTab, "gO" },
+    { "navigate up", KeyboardAction::ParentUrl, "gu" },
+    { "navigate up -t", KeyboardAction::ParentUrlTab, "gU" },
+    { "zoom-in", KeyboardAction::ZoomIn, "+" },
+    { "zoom-out", KeyboardAction::ZoomOut, "-" },
+    { "zoom", KeyboardAction::ZoomReset, "=" },
+    { "tabs-toggle", KeyboardAction::ToggleTabs, ",h" },
+    { "view-source", KeyboardAction::ViewSource, "gf" },
+    { "close", KeyboardAction::CloseWindow, nullptr },
+    { "quit", KeyboardAction::Quit, nullptr },
+    { "save-close", KeyboardAction::SaveClose, nullptr },
+    { "save-quit", KeyboardAction::SaveQuit, nullptr },
+    { "open -b", KeyboardAction::OpenBackground, nullptr },
     { "open -t", KeyboardAction::OpenTab, "O" },
     { "config-reload", KeyboardAction::ReloadConfig, ",r" },
 };
@@ -77,6 +94,12 @@ static QMap<QString, QString> defaults()
             result.insert(QString::fromLatin1(definition.key), QString::fromLatin1(definition.name));
     for (int i = 1; i <= 9; ++i)
         result.insert(",t" + QString::number(i), "tab-move " + QString::number(i));
+    result.insert("gC", "tab-clone");
+    result.insert("gJ", "tab-move +");
+    result.insert("gK", "tab-move -");
+    result.insert("gt", "tab");
+    result.insert("g0", "tab 1");
+    result.insert("g$", "tab -1");
     result.insert(",ts", "tab-move start");
     result.insert(",te", "tab-move end");
     result.insert(",tl", "tab-move +");
@@ -88,7 +111,7 @@ static QMap<QString, QString> defaults()
 
 static QMap<QString, QString> default_aliases()
 {
-    return { { "ss", "session-save --force main" }, { "sl", "session-load main" }, { "sb", "session-save --force" }, { "qma", "quickmark-add" }, { "t", "tab" }, { "tab-focus", "tab" }, { "qm", "quickmark-load" }, { "qmt", "quickmark-load -t" } };
+    return { { "wq", "save-close" }, { "wqa", "save-quit" }, { "q", "close" }, { "ss", "session-save --force main" }, { "sl", "session-load main" }, { "sb", "session-save --force" }, { "qma", "quickmark-add" }, { "t", "tab" }, { "tab-focus", "tab" }, { "qm", "quickmark-load" }, { "qmt", "quickmark-load -t" } };
 }
 
 static QString expanded(QMap<QString, QString> const& aliases, QString const& input)
@@ -151,6 +174,8 @@ std::optional<KeyboardCommand> KeyboardBindings::parse(QString const& input)
         return KeyboardCommand { KeyboardAction::Userscript, {} };
     if (text.startsWith("run ") && !text.mid(4).contains(' '))
         return KeyboardCommand { KeyboardAction::Userscript, text.mid(4) };
+    if (text.startsWith("open -b "))
+        return KeyboardCommand { KeyboardAction::OpenBackground, text.mid(8).trimmed() };
     if (text.startsWith("open -t "))
         return KeyboardCommand { KeyboardAction::OpenTab, text.mid(8).trimmed() };
     if (text.startsWith("open ") && !text.startsWith("open -"))
@@ -220,6 +245,19 @@ QString KeyboardBindings::match(QString const& sequence, bool& is_prefix) const
     auto it = m_bindings.lowerBound(sequence);
     is_prefix = it != m_bindings.end() && it.key() != sequence && it.key().startsWith(sequence);
     return it != m_bindings.end() && it.key() == sequence ? it.value() : QString {};
+}
+
+QUrl KeyboardBindings::parent_url(QUrl const& page)
+{
+    if ((page.scheme() != "http" && page.scheme() != "https") || page.host().isEmpty())
+        return {};
+    auto parent = page.adjusted(QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment);
+    auto path = page.path(QUrl::FullyEncoded);
+    if (path.endsWith('/'))
+        path.chop(1);
+    path.truncate(path.lastIndexOf('/') + 1);
+    parent.setPath(path.isEmpty() ? "/" : path, QUrl::StrictMode);
+    return parent;
 }
 
 QUrl KeyboardBindings::vault_lookup_url(QUrl const& page, bool touch)

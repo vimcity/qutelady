@@ -36,7 +36,7 @@ inline constexpr auto show_vim_link_hints_script = R"js(
     }
 
     const includeControls = includeFields || browserPage;
-    const controls = 'button, select, summary, label, input[type=checkbox], input[type=radio], input[type=button], input[type=submit], input[type=reset], [role=button], [role=tab], [role=switch]';
+    const controls = 'button, select, summary, label, input[type=checkbox], input[type=radio], input[type=button], input[type=submit], input[type=reset], [role=button], [role=checkbox], [role=radio], [role=tab], [role=switch]';
     const linkProtocols = new Set(['http:', 'https:', 'file:']);
     function isCandidate(element) {
         if (includeFields && isEditable(element))
@@ -100,6 +100,7 @@ inline constexpr auto show_vim_link_hints_script = R"js(
     const prompt = {
         f: 'Select item',
         t: 'Open link in new tab',
+        b: 'Open link in background tab',
     }[action];
     const empty = includeFields || browserPage ? 'No visible items' : 'No visible links';
     const initialStatus = (entries.size ? prompt : empty) + ' · Esc to cancel';

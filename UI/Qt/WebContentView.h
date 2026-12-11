@@ -74,6 +74,8 @@ class QCursor;
 
 namespace Ladybird {
 
+enum class KeyboardAction;
+
 class WaylandPageSurface;
 class WaylandPointerLock;
 enum class LayerUpdateStage : u8;
@@ -153,7 +155,7 @@ public:
 
     Function<void(QString const&)> on_vim_browser_command;
     Function<void(bool)> on_vim_navigation_activity_changed;
-    void start_keyboard_hints(bool new_tab);
+    void start_keyboard_hints(KeyboardAction);
     void enter_keyboard_insert_mode();
     void reset_vim_prefix();
     void set_vim_editing_popup(QWidget*);

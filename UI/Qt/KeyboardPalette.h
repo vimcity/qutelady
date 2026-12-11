@@ -37,6 +37,9 @@ private:
     QTimer* m_address_timer;
     std::function<void(QString const&)> m_submit;
     QList<QPointer<Tab>> m_targets;
+    QStringList m_history;
+    qsizetype m_history_position { 0 };
+    QString m_history_draft;
 };
 
 }

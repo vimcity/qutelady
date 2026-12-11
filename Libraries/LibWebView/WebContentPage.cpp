@@ -1178,7 +1178,8 @@ void WebContentPage::did_select_vim_link_hint(u64 request_id, Optional<Web::HTML
         view().load(verified_navigation.release_value());
         break;
     case VimHintAction::NewTab:
-        view().open_navigation_in_new_tab(verified_navigation.release_value(), Web::HTML::ActivateTab::Yes);
+    case VimHintAction::BackgroundTab:
+        view().open_navigation_in_new_tab(verified_navigation.release_value(), request.action == VimHintAction::NewTab ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No);
         break;
     }
 }

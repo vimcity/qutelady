@@ -1547,6 +1547,7 @@ void ConnectionFromUI::view_vim_link_hints(u64 view_id, u8 command, u8 first, u8
     auto is_label_letter = [](u8 letter) { return letter >= 'a' && letter <= 'z'; };
     switch (command) {
     case 'f':
+    case 'b':
     case 't': {
         bool browser_page = command == 'f' && view->url().scheme() == "about"sv;
         view->run_javascript(MUST(String::formatted("{}('{}', {})", show_vim_link_hints_script,
@@ -1564,6 +1565,7 @@ void ConnectionFromUI::view_vim_link_hints(u64 view_id, u8 command, u8 first, u8
         }
         break;
     case 's':
+    case 'B':
     case 'T': {
         if (!is_label_letter(first) || !is_label_letter(second))
             return;
@@ -1572,6 +1574,8 @@ void ConnectionFromUI::view_vim_link_hints(u64 view_id, u8 command, u8 first, u8
         auto action = Action::CurrentTab;
         if (command == 'T')
             action = Action::NewTab;
+        else if (command == 'B')
+            action = Action::BackgroundTab;
         view->page().select_vim_link_hint(script, action);
         break;
     }

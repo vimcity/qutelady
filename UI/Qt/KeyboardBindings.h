@@ -13,6 +13,9 @@ namespace Ladybird {
 enum class KeyboardAction {
     Hint,
     HintTab,
+    HintBackground,
+    ReloadBypass,
+    Mute,
     Insert,
     Left,
     Down,
@@ -34,6 +37,20 @@ enum class KeyboardAction {
     Prompt,
     Open,
     OpenTab,
+    OpenBackground,
+    EditUrl,
+    EditUrlTab,
+    ParentUrl,
+    ParentUrlTab,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    ToggleTabs,
+    ViewSource,
+    CloseWindow,
+    Quit,
+    SaveClose,
+    SaveQuit,
     ReloadConfig,
     Userscript,
     VaultSearch,
@@ -75,6 +92,7 @@ public:
     QString expand_alias(QString const&) const;
     QMap<QString, QString> const& aliases() const { return m_aliases; }
     QStringList keys_for(QString const& command) const { return m_bindings.keys(command); }
+    static QUrl parent_url(QUrl const&);
     static QUrl vault_lookup_url(QUrl const& page, bool touch);
 
 private:

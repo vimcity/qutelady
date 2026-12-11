@@ -18,6 +18,8 @@ def main():
 <input type="email" id="email"><input type="password" id="password">
 <div contenteditable id="editor">Editor</div>
 <input type="text" hidden><input type="text" disabled>
+<div role="checkbox" id="rolebox" onclick="this.textContent='checked'">toggle</div>
+<div role="radio" id="roleradio" onclick="this.textContent='selected'">pick</div>
 <pre id="out"></pre>
 <script>
 const show = SCRIPT;
@@ -33,6 +35,11 @@ try {
     for (const [label, id] of [['as','email'], ['ad','password'], ['af','editor']]) {
         show('f', false);
         check(document[state].select(label) === undefined && document.activeElement.id === id, id);
+    }
+    for (const [label, id, result] of [['ag', 'rolebox', 'checked'], ['ah', 'roleradio', 'selected']]) {
+        show('f', false);
+        document[state].select(label);
+        check(document.getElementById(id).textContent === result, id);
     }
     show('f', false);
     const anchor = document.querySelector('a');
@@ -50,9 +57,9 @@ try {
             [str(args.browser.resolve()), "--headless=text", "--temporary-profile", page.as_uri()],
             capture_output=True, text=True, timeout=60, check=True,
         )
-        if "PASS link email password editor stale-link" not in run.stdout:
+        if "PASS link email password editor rolebox roleradio stale-link" not in run.stdout:
             raise SystemExit(f"Hint checks failed\n{run.stdout}\n{run.stderr}")
-        print("PASS link, email, password, contenteditable, changed link")
+        print("PASS link, email, password, contenteditable, ARIA checkbox/radio, changed link")
 
 
 if __name__ == "__main__":
