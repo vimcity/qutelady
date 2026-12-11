@@ -32,4 +32,14 @@ TEST_CASE(keyboard_recovery_survives_empty_startups)
     EXPECT(later.generations().size() == 2);
     EXPECT(later.read(generation) == QList<QUrl>({ background }));
     EXPECT(later.read("../unrelated.txt").isEmpty());
+    EXPECT(later.save_session("main", { background }, false).isEmpty());
+    EXPECT(!later.save_session("main", { QUrl("https://example.test/changed") }, false).isEmpty());
+    EXPECT(!later.save_session("main", { QUrl("about:blank") }, true).isEmpty());
+    EXPECT(later.read_session("main") == QList<QUrl> { background });
+    EXPECT(!later.save_session("../other", { background }, true).isEmpty());
+    EXPECT(later.save_session("main", { QUrl("https://name:secret@example.test/replaced") }, true).isEmpty());
+    Ladybird::KeyboardRecovery reopened(root.path());
+    EXPECT(reopened.session_names() == QStringList { "main" });
+    EXPECT(reopened.read_session("main") == QList<QUrl> { QUrl("https://example.test/replaced") });
+    EXPECT(reopened.read_session("../other").isEmpty());
 }

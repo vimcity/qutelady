@@ -1538,6 +1538,19 @@ void BrowserWindow::unload_tab(Tab& tab)
     tab.view().unload_by_user();
 }
 
+QList<QUrl> BrowserWindow::keyboard_session_urls() const
+{
+    QList<QUrl> urls;
+    if (is_private() == WebView::IsPrivate::Yes)
+        return urls;
+    for (int i = 0; i < m_tabs_container->count(); ++i) {
+        auto url = tab_at(i)->url();
+        if (url.scheme() == "http"sv || url.scheme() == "https"sv)
+            urls.append(QUrl(qstring_from_ak_string(url.serialize())).adjusted(QUrl::RemoveUserInfo));
+    }
+    return urls;
+}
+
 void BrowserWindow::move_tab(int old_index, int new_index)
 {
     auto* tab = m_tabs_container->tab(old_index);

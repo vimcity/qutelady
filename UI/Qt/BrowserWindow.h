@@ -181,6 +181,7 @@ public:
     QIcon favicon_for_unloaded_tab(URL::URL const&, Optional<WebView::HistoryEntry> const&) const;
     Optional<SessionWindowId> session_window_id() const { return m_session_window_id; }
 
+    QList<QUrl> keyboard_session_urls() const;
     int tab_count() { return m_tabs_container->count(); }
     int tab_index(Tab*);
     Tab* tab_at(int index) const { return m_tabs_container->tab(index); }

@@ -1,0 +1,42 @@
+/*
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <QLineEdit>
+#include <QMap>
+#include <QPointer>
+#include <functional>
+
+class QBoxLayout;
+class QListWidget;
+class QTimer;
+
+namespace Ladybird {
+
+class Tab;
+
+class KeyboardPalette final : public QLineEdit {
+public:
+    KeyboardPalette(Tab&, QBoxLayout&, std::function<void(QString const&)> submit);
+    void begin(QString const&);
+    void dismiss();
+    static QMap<QString, QString> quickmarks();
+    static QString save_quickmark(QString const& name, QUrl const&);
+
+private:
+    void refresh();
+    void accept_row();
+    void keyPressEvent(QKeyEvent*) override;
+    bool event(QEvent*) override;
+    void add_row(QString const& label, QString const& command, Tab* target = nullptr);
+
+    Tab& m_tab;
+    QListWidget* m_rows;
+    QTimer* m_address_timer;
+    std::function<void(QString const&)> m_submit;
+    QList<QPointer<Tab>> m_targets;
+};
+
+}

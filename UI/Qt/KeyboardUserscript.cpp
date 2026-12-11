@@ -15,10 +15,15 @@
 
 namespace Ladybird {
 
-void run_keyboard_userscript(QString const& directory, QString const& name, QUrl const& url, QObject& receiver, std::function<void(QString)> report)
+bool valid_keyboard_userscript_name(QString const& name)
 {
     static QRegularExpression const valid_name("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\\z");
-    if (!valid_name.match(name).hasMatch()) {
+    return valid_name.match(name).hasMatch();
+}
+
+void run_keyboard_userscript(QString const& directory, QString const& name, QUrl const& url, QObject& receiver, std::function<void(QString)> report)
+{
+    if (!valid_keyboard_userscript_name(name)) {
         report("Use a userscript name made of letters, digits, underscores or hyphens");
         return;
     }

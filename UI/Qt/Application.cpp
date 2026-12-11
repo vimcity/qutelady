@@ -1430,11 +1430,7 @@ void Application::write_url_backup()
         auto* window = as_if<BrowserWindow>(widget);
         if (!window || !window->isVisible() || window->is_private() == WebView::IsPrivate::Yes)
             continue;
-        window->for_each_tab([&](Tab& tab) {
-            auto url = tab.url();
-            if (url.scheme() == "http"sv || url.scheme() == "https"sv)
-                urls.append(QUrl(qstring_from_ak_string(url.serialize())));
-        });
+        urls.append(window->keyboard_session_urls());
     }
     auto error = m_keyboard_recovery->save(urls);
     if (!error.isEmpty())

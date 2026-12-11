@@ -34,6 +34,17 @@ TEST_CASE(keyboard_bindings_reload_atomically)
         EXPECT(bindings.match("d", prefix) == "tab-close");
     }
 
+    write(R"({"normal":{",g":"github"},"aliases":{"github":"open -t https://example.test","mark":"quickmark-load -t"}})");
+    EXPECT(bindings.load(path).isEmpty());
+    EXPECT(bindings.match(",g", prefix) == "github");
+    EXPECT(bindings.expand_alias("mark two words") == "quickmark-load -t two words");
+    EXPECT(bindings.expand_alias("github") == "open -t https://example.test");
+    write(R"({"normal":{},"aliases":{"open":"undo"}})");
+    EXPECT(!bindings.load(path).isEmpty());
+    EXPECT(bindings.expand_alias("github") == "open -t https://example.test");
+    EXPECT(bindings.match(",te", prefix) == "tab-move end");
+    EXPECT(bindings.match(",M", prefix) == "quickmark-load -t");
+    EXPECT(Ladybird::KeyboardBindings::parse("quickmark-load -t two words")->argument == "two words");
     EXPECT(Ladybird::KeyboardBindings::parse("scroll-down 35")->count == 35);
     EXPECT(!Ladybird::KeyboardBindings::parse("scroll-up -1"));
     auto lookup = Ladybird::KeyboardBindings::vault_lookup_url(QUrl("https://user:secret@example.test:8443/login?token=value#fragment"), false);

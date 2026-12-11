@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QUrlQuery>
 #include <UI/Qt/KeyboardBindings.h>
 #include <algorithm>
@@ -40,9 +41,28 @@ static constexpr CommandDefinition commands[] = {
     { "find", KeyboardAction::Find, "/" },
     { "find-next", KeyboardAction::FindNext, "n" },
     { "find-prev", KeyboardAction::FindPrevious, "N" },
+#ifdef Q_OS_MACOS
+    { "vault-desktop", KeyboardAction::VaultDesktop, ",B" },
+#endif
     { "vault-search", KeyboardAction::VaultSearch, ",P" },
     { "vault-search-touch", KeyboardAction::VaultSearchTouch, ",p" },
     { "recover", KeyboardAction::Recover, ",R" },
+    { "tab", KeyboardAction::TabFocus, "b" },
+    { "tab-move", KeyboardAction::TabMove, nullptr },
+    { "tab-clone", KeyboardAction::Duplicate, nullptr },
+    { "tab-pin", KeyboardAction::Pin, nullptr },
+    { "yank", KeyboardAction::Yank, "yy" },
+    { "quickmark-load", KeyboardAction::Quickmark, ",m" },
+    { "quickmark-load -t", KeyboardAction::QuickmarkTab, ",M" },
+    { "session-save", KeyboardAction::SessionSave, nullptr },
+    { "session-load", KeyboardAction::SessionLoad, nullptr },
+    { "quickmark-add", KeyboardAction::QuickmarkAdd, nullptr },
+    { "quickmark-save", KeyboardAction::QuickmarkSave, nullptr },
+    { "history", KeyboardAction::History, nullptr },
+    { "bookmarks", KeyboardAction::Bookmarks, nullptr },
+    { "downloads", KeyboardAction::Downloads, nullptr },
+    { "settings", KeyboardAction::Settings, nullptr },
+    { "help", KeyboardAction::Help, nullptr },
     { "command", KeyboardAction::Prompt, ":" },
     { "open", KeyboardAction::Open, "o" },
     { "open -t", KeyboardAction::OpenTab, "O" },
@@ -53,14 +73,42 @@ static QMap<QString, QString> defaults()
 {
     QMap<QString, QString> result;
     for (auto const& definition : commands)
-        result.insert(QString::fromLatin1(definition.key), QString::fromLatin1(definition.name));
+        if (definition.key)
+            result.insert(QString::fromLatin1(definition.key), QString::fromLatin1(definition.name));
+    for (int i = 1; i <= 9; ++i)
+        result.insert(",t" + QString::number(i), "tab-move " + QString::number(i));
+    result.insert(",ts", "tab-move start");
+    result.insert(",te", "tab-move end");
+    result.insert(",tl", "tab-move +");
+    result.insert(",tk", "tab-move -");
     result.insert("d", "scroll-down 20");
     result.insert("u", "scroll-up 20");
     return result;
 }
 
+static QMap<QString, QString> default_aliases()
+{
+    return { { "ss", "session-save --force main" }, { "sl", "session-load main" }, { "sb", "session-save --force" }, { "qma", "quickmark-add" }, { "t", "tab" }, { "tab-focus", "tab" }, { "qm", "quickmark-load" }, { "qmt", "quickmark-load -t" } };
+}
+
+static QString expanded(QMap<QString, QString> const& aliases, QString const& input)
+{
+    auto separator = input.indexOf(' ');
+    auto token = input.left(separator);
+    auto alias = aliases.constFind(token);
+    if (alias == aliases.cend())
+        return input;
+    return alias.value() + (separator < 0 ? QString {} : input.mid(separator));
+}
+
+QString KeyboardBindings::expand_alias(QString const& input) const
+{
+    return expanded(m_aliases, input);
+}
+
 KeyboardBindings::KeyboardBindings()
     : m_bindings(defaults())
+    , m_aliases(default_aliases())
 {
 }
 
@@ -94,6 +142,13 @@ std::optional<KeyboardCommand> KeyboardBindings::parse(QString const& input)
         command->count = count;
         return command;
     }
+    for (auto const& name : { "quickmark-load -t", "quickmark-load", "quickmark-save", "quickmark-add", "session-save", "session-load", "tab-move", "tab" }) {
+        auto prefix = QString::fromLatin1(name) + ' ';
+        if (text.startsWith(prefix))
+            return KeyboardCommand { parse(QString::fromLatin1(name))->action, text.mid(prefix.size()).trimmed() };
+    }
+    if (text == "run")
+        return KeyboardCommand { KeyboardAction::Userscript, {} };
     if (text.startsWith("run ") && !text.mid(4).contains(' '))
         return KeyboardCommand { KeyboardAction::Userscript, text.mid(4) };
     if (text.startsWith("open -t "))
@@ -106,6 +161,7 @@ std::optional<KeyboardCommand> KeyboardBindings::parse(QString const& input)
 QString KeyboardBindings::load(QString const& path)
 {
     auto next = defaults();
+    auto aliases = default_aliases();
     if (QFileInfo::exists(path)) {
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly))
@@ -115,15 +171,33 @@ QString KeyboardBindings::load(QString const& path)
         if (error.error != QJsonParseError::NoError)
             return QString("%1 (byte %2): %3").arg(path).arg(error.offset).arg(error.errorString());
         auto root = json.object();
-        if (root.size() != 1 || !root.value("normal").isObject())
+        if (!root.value("normal").isObject() || root.size() != (root.contains("aliases") ? 2 : 1))
             return path + ": expected an object with a normal binding map";
+        if (root.contains("aliases")) {
+            if (!root.value("aliases").isObject())
+                return path + ": expected an aliases object";
+            auto const entries = root.value("aliases").toObject();
+            static QRegularExpression const valid_alias("^[a-z][a-z0-9-]*\\z");
+            auto reserved = names();
+            for (auto it = entries.begin(); it != entries.end(); ++it) {
+                if (!valid_alias.match(it.key()).hasMatch() || reserved.contains(it.key()) || !it.value().isString())
+                    return path + ": invalid alias " + it.key();
+                auto value = it.value().toString().trimmed();
+                if (value.isEmpty())
+                    aliases.remove(it.key());
+                else if (parse(value))
+                    aliases.insert(it.key(), value);
+                else
+                    return path + ": invalid target for alias " + it.key();
+            }
+        }
         auto normal = root.value("normal").toObject();
         for (auto it = normal.begin(); it != normal.end(); ++it) {
             auto const key = it.key();
             if (key.isEmpty() || key.size() > 16 || !std::all_of(key.begin(), key.end(), [](QChar ch) { return ch.unicode() >= 33 && ch.unicode() <= 126; }))
                 return path + ": expected 1 to 16 printable ASCII keys";
             auto value = it.value();
-            if (!value.isString() || (!value.toString().isEmpty() && !parse(value.toString())))
+            if (!value.isString() || (!value.toString().isEmpty() && !parse(expanded(aliases, value.toString()))))
                 return path + ": invalid command for " + key;
             if (value.toString().isEmpty())
                 next.remove(key);
@@ -137,6 +211,7 @@ QString KeyboardBindings::load(QString const& path)
             return path + ": ambiguous bindings " + it.key() + " and " + following.key();
     }
     m_bindings = std::move(next);
+    m_aliases = std::move(aliases);
     return {};
 }
 

@@ -38,7 +38,24 @@ enum class KeyboardAction {
     Userscript,
     VaultSearch,
     VaultSearchTouch,
-    Recover
+    VaultDesktop,
+    Recover,
+    TabFocus,
+    TabMove,
+    Duplicate,
+    Pin,
+    Yank,
+    Quickmark,
+    QuickmarkTab,
+    QuickmarkSave,
+    QuickmarkAdd,
+    SessionSave,
+    SessionLoad,
+    History,
+    Bookmarks,
+    Downloads,
+    Settings,
+    Help
 };
 
 struct KeyboardCommand {
@@ -55,10 +72,14 @@ public:
     static QString key_text(QKeyEvent const&);
     static std::optional<KeyboardCommand> parse(QString const&);
     static QStringList names();
+    QString expand_alias(QString const&) const;
+    QMap<QString, QString> const& aliases() const { return m_aliases; }
+    QStringList keys_for(QString const& command) const { return m_bindings.keys(command); }
     static QUrl vault_lookup_url(QUrl const& page, bool touch);
 
 private:
     QMap<QString, QString> m_bindings;
+    QMap<QString, QString> m_aliases;
 };
 
 }

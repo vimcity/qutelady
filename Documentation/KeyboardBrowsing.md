@@ -1,6 +1,6 @@
 # Ladybird Keyboard on macOS
 
-Open the candidate build tree’s `Build/release/bin/Ladybird.app`. Finder identifies the app as **Ladybird Keyboard**. A normal launch uses a separate profile under `LadybirdKeyboard/Profiles`. For a disposable session, launch the executable in `Contents/MacOS` with `--temporary-profile`. Passing `--no-keyboard-navigation` turns off the keyboard layer for that run.
+Open the packaged `Build/Ladybird Keyboard.app` in Finder. Finder identifies the app as **Ladybird Keyboard**. A normal launch uses a separate profile under `LadybirdKeyboard/Profiles`. For a disposable session, launch the executable in `Contents/MacOS` with `--temporary-profile`. Passing `--no-keyboard-navigation` turns off the keyboard layer for that run.
 
 | Keys in a page | Action |
 | --- | --- |
@@ -12,10 +12,24 @@ Open the candidate build tree’s `Build/release/bin/Ladybird.app`. Finder ident
 | `H`, `L` | Go back or forward |
 | `J`, `K`, Control-Tab | Next, previous or last-focused tab |
 | `x`, `X` | Close a tab or undo a close |
-| `o`, `O`, `:` | Open a URL, open in a new tab, or enter a named command |
+| `:` | Show the command palette and active shortcuts. Type to filter |
+| `o`, `O` | Search bookmarks and history, or enter a destination in this tab or a new one |
+| `b` | Find an open tab by number, title or URL in this window |
+| `,m`, `,M` | Find a named quickmark and open it here or in a new tab |
+| `,t1` … `,t9`, `,ts`, `,te`, `,tk`, `,tl` | Move the tab to a numbered position, start, end, left or right |
+| `yy` | Copy the current page URL |
+| `,B` | Open Bitwarden Desktop on macOS. Unlock there and use the vault directly |
 | `/`, `n`, `N` | Find, next match or previous match |
 | `,r` | Reload bindings for every tab in this profile |
 | `,P`, `,p` | Send the current hostname to the installed Raycast-compatible Bitwarden search or Touch ID command. The launcher handles vault access. |
+
+## Use the palette
+
+Press Tab or Down to select a result, Shift-Tab or Up to go backwards, Enter to accept, and Escape to return to the page. You can also click a row. Without a selected row, Enter runs exactly what you typed. In `:open`, search terms use the search engine selected in Ladybird's settings. Bookmark and history suggestions are local. Private windows exclude normal history. The built-in `:history`, `:bookmarks`, `:downloads` and `:settings` commands open their browser pages.
+
+Type `:run ` to list installed executable userscripts. Type `:quickmark-save project name` to name the current page. Use `:qma https://example.org/docs Project docs` to save an explicit URL. The quickmark picker accepts spaces in names. It reads the qutebrowser quickmarks format from a file named `quickmarks` beside `keyboard.json` (one name, a space and an HTTP(S) URL per line). To import, copy your own quickmarks file into that profile before adding entries. Duplicate names are rejected when saving from the browser.
+
+Use `:tab-pin` to toggle pinning and `:tab-clone` to duplicate the current tab. `:tab 3` selects the third tab. `:tab last` returns to the last-focused tab.
 
 ## Change bindings
 
@@ -25,6 +39,7 @@ For example, this profile makes `d` close a tab, unbinds `x`, and adds two perso
 
 ```json
 {
+  "aliases": { "gpt": "open -t https://chatgpt.com/" },
   "normal": {
     "d": "tab-close",
     "x": "",
@@ -34,7 +49,7 @@ For example, this profile makes `d` close a tab, unbinds `x`, and adds two perso
 }
 ```
 
-Use `:` for command completion. Commands such as `:open -t https://example.org/?q=a;b` treat everything after the open option as the destination. The initial map supports case-sensitive printable keys, sequences up to 16 characters and `<Ctrl-Tab>`. Shift-Tab traverses page fields. Edit the JSON file to persist changes.
+Aliases expand once and can take trailing arguments. For example, `:qm work` opens the quickmark named work. The built-in aliases include `qm`, `qmt`, `qma`, `t`, `tab-focus`, `ss`, `sb` and `sl`. Use an empty string to remove an alias. Commands and bindings update together on reload. Commands such as `:open -t https://example.org/?q=a;b` treat everything after the open option as the destination. The initial map supports case-sensitive printable keys, sequences up to 16 characters and `<Ctrl-Tab>`. Shift-Tab traverses page fields. Edit the JSON file to persist changes.
 
 ## External userscripts
 
@@ -45,6 +60,10 @@ Place an executable you trust in `userscripts/` beside `keyboard.json`, and ente
 Build from this checkout with `CMAKE_BUILD_PARALLEL_LEVEL=2 CARGO_BUILD_JOBS=2 python3 Meta/ladybird.py build -j 2 ladybird`. If CMake selected Homebrew Rust, set the cached RUST_CARGO and RUST_RUSTC paths to the results of `rustup which cargo` and `rustup which rustc` from this checkout, then resume the build. The candidate command below sets both paths automatically. Use `python3 Meta/keyboard-release.py check` to compare the local base with official releases. Use `python3 Meta/keyboard-release.py candidate 2026.50.1` with a reviewed release tag to replay the local series in a sibling worktree, build it and run the local hint fixture. Repeating a successful replay can resume a failed compilation. Inspect and resolve any cherry-pick conflict in the candidate worktree. Applications can be launched directly from each build directory.
 
 The focus, bookmark-popup and hint paths adapt Jarrett’s [Ladyboard source at 85a06de](https://github.com/kratss/ladyboard/tree/85a06dea19407f1012ff14106343518370854c70) to official Ladybird 2026.50.1. The command registry, customization, command bar and script launcher live in the Qt frontend.
+
+## Save a named session
+
+Use `:session-save research` to save this normal window’s HTTP(S) tab URLs, including unloaded tabs. Use `:session-load research` to reopen missing tabs in the current window. Repeating the load preserves existing tabs and avoids duplicate opens. Enter `:session-load ` to browse saved names. Use `:session-save --force research` to replace an existing list. `:ss` saves the main list and `:sl` reopens it. Named lists live under `KeyboardSessions` in the profile data directory and survive automatic backup rotation. An empty window cannot overwrite a saved list.
 
 ## Recover a session
 

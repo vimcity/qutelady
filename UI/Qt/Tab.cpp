@@ -9,6 +9,7 @@
 #include <AK/kmalloc.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Promise.h>
+#include <LibURL/InternalURLs.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
 #include <LibWakeLock/DisplaySleepInhibitor.h>
@@ -27,6 +28,7 @@
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/JavaScriptDialog.h>
+#include <UI/Qt/KeyboardPalette.h>
 #include <UI/Qt/KeyboardUserscript.h>
 #include <UI/Qt/LadybirdButton.h>
 #if defined(AK_OS_MACOS)
@@ -49,7 +51,6 @@
 #include <QClipboard>
 #include <QColorDialog>
 #include <QComboBox>
-#include <QCompleter>
 #include <QCursor>
 #include <QDesktopServices>
 #include <QDialog>
@@ -72,6 +73,7 @@
 #include <QPainterPath>
 #include <QPixmap>
 #include <QPushButton>
+#include <QProcess>
 #include <QResizeEvent>
 #include <QTimeEdit>
 #include <QTimer>
@@ -217,19 +219,7 @@ void Tab::initialize_keyboard_controls(QBoxLayout& layout)
     m_keyboard_status->setContentsMargins(6, 0, 6, 0);
     m_keyboard_status->setText(Application::the().keyboard_config_error());
     layout.addWidget(m_keyboard_status);
-    m_keyboard_prompt = new QLineEdit(this);
-    m_keyboard_prompt->setObjectName("keyboardCommand");
-    m_keyboard_prompt->setAccessibleName(tr("Browser command"));
-    m_keyboard_prompt->setCompleter(new QCompleter(KeyboardBindings::names(), m_keyboard_prompt));
-    m_keyboard_prompt->installEventFilter(this);
-    m_keyboard_prompt->hide();
-    layout.addWidget(m_keyboard_prompt);
-    connect(m_keyboard_prompt, &QLineEdit::returnPressed, this, [this] {
-        auto command = m_keyboard_prompt->text();
-        m_keyboard_prompt->hide();
-        view().setFocus();
-        execute_keyboard_command(command);
-    });
+    m_keyboard_prompt = new KeyboardPalette(*this, layout, [this](QString const& command) { execute_keyboard_command(command); });
     m_view->on_vim_browser_command = [this](QString const& command) { execute_keyboard_command(command); };
     m_view->on_vim_navigation_activity_changed = [this](bool active) {
         auto const& error = Application::the().keyboard_config_error();
@@ -239,10 +229,7 @@ void Tab::initialize_keyboard_controls(QBoxLayout& layout)
 
 void Tab::show_keyboard_prompt(QString const& initial)
 {
-    m_keyboard_prompt->setText(initial);
-    m_keyboard_prompt->show();
-    m_keyboard_prompt->setFocus();
-    m_keyboard_prompt->setCursorPosition(initial.size());
+    static_cast<KeyboardPalette*>(m_keyboard_prompt)->begin(initial);
 }
 
 void Tab::show_url_recovery()
@@ -297,7 +284,7 @@ void Tab::show_url_recovery()
 
 void Tab::execute_keyboard_command(QString const& text)
 {
-    auto command = KeyboardBindings::parse(text);
+    auto command = KeyboardBindings::parse(Application::the().keyboard_bindings().expand_alias(text.trimmed()));
     if (!command) {
         m_keyboard_status->setText(tr("Unknown command: %1").arg(text));
         return;
@@ -362,6 +349,7 @@ void Tab::execute_keyboard_command(QString const& text)
     case FindPrevious:
         find_previous();
         break;
+    case Help:
     case Prompt:
         show_keyboard_prompt({});
         break;
@@ -371,7 +359,12 @@ void Tab::execute_keyboard_command(QString const& text)
             show_keyboard_prompt(command->action == OpenTab ? "open -t " : "open ");
             break;
         }
-        auto destination = WebView::classify_user_input(ak_string_from_qstring(command->argument)).url;
+        auto input = ak_string_from_qstring(command->argument);
+        auto destination = WebView::classify_user_input(input).url;
+        if (!destination.has_value()) {
+            if (auto const& engine = Application::settings().search_engine_settings().engine; engine.has_value())
+                destination = URL::Parser::basic_parse(engine->format_search_query_for_navigation(input));
+        }
         if (!destination.has_value()) {
             m_keyboard_status->setText(tr("Enter a URL or a local file path"));
             break;
@@ -382,6 +375,153 @@ void Tab::execute_keyboard_command(QString const& text)
             navigate(*destination);
         break;
     }
+    case TabFocus: {
+        if (command->argument == "last") {
+            m_window->activate_last_tab();
+            break;
+        }
+        bool ok = false;
+        int number = command->argument.toInt(&ok);
+        if (ok && number >= 1 && number <= m_window->tab_count())
+            m_window->activate_tab(number - 1);
+        else
+            show_keyboard_prompt("tab " + command->argument);
+        break;
+    }
+    case TabMove: {
+        auto const& position = command->argument;
+        int index = tab_index();
+        if (position == "start")
+            index = 0;
+        else if (position == "end")
+            index = m_window->tab_count() - 1;
+        else if (position == "+")
+            ++index;
+        else if (position == "-")
+            --index;
+        else {
+            bool ok = false;
+            auto number = position.toInt(&ok);
+            if (!ok || number < 1 || number > m_window->tab_count()) {
+                m_keyboard_status->setText(tr("Use tab-move with a tab number, start, end, + or -"));
+                break;
+            }
+            index = number - 1;
+        }
+        m_window->move_tab(tab_index(), index);
+        break;
+    }
+    case Duplicate:
+        m_window->duplicate_tab(*this);
+        break;
+    case Pin:
+        if (is_pinned())
+            m_window->unpin_tab(*this);
+        else
+            m_window->pin_tab(*this);
+        break;
+    case Yank:
+        QApplication::clipboard()->setText(qstring_from_ak_string(url().serialize()));
+        m_keyboard_status->setText(tr("Copied page URL"));
+        break;
+    case History:
+        navigate(URL::about_history());
+        break;
+    case Bookmarks:
+        navigate(URL::about_bookmarks());
+        break;
+    case Downloads:
+        navigate(URL::about_downloads());
+        break;
+    case Settings:
+        navigate(URL::about_settings());
+        break;
+    case Quickmark:
+    case QuickmarkTab: {
+        if (command->argument.isEmpty()) {
+            show_keyboard_prompt(command->action == QuickmarkTab ? "quickmark-load -t " : "quickmark-load ");
+            break;
+        }
+        auto target = KeyboardPalette::quickmarks().value(command->argument);
+        if (target.isEmpty())
+            m_keyboard_status->setText(tr("Unknown quickmark: %1").arg(command->argument));
+        else
+            execute_keyboard_command((command->action == QuickmarkTab ? "open -t " : "open ") + target);
+        break;
+    }
+    case QuickmarkAdd: {
+        auto separator = command->argument.indexOf(' ');
+        if (separator < 0) {
+            show_keyboard_prompt("quickmark-add " + command->argument + (command->argument.isEmpty() ? "" : " "));
+            break;
+        }
+        auto target = QUrl(command->argument.left(separator), QUrl::StrictMode);
+        m_keyboard_status->setText(KeyboardPalette::save_quickmark(command->argument.mid(separator).trimmed(), target));
+        break;
+    }
+    case QuickmarkSave:
+        if (command->argument.isEmpty())
+            show_keyboard_prompt("quickmark-save ");
+        else
+            m_keyboard_status->setText(KeyboardPalette::save_quickmark(command->argument, QUrl(qstring_from_ak_string(url().serialize()))));
+        break;
+    case SessionSave:
+    case SessionLoad: {
+        auto* recovery = Application::the().keyboard_recovery();
+        if (!recovery || m_window->is_private() == WebView::IsPrivate::Yes) {
+            m_keyboard_status->setText(tr("Named sessions require a normal persistent profile"));
+            break;
+        }
+        bool save = command->action == SessionSave;
+        auto name = command->argument;
+        bool replace = save && (name == "--force" || name.startsWith("--force "));
+        if (replace)
+            name = name.mid(7).trimmed();
+        if (name.isEmpty()) {
+            show_keyboard_prompt(save ? (replace ? "session-save --force " : "session-save ") : "session-load ");
+            break;
+        }
+        if (save) {
+            auto error = recovery->save_session(name, m_window->keyboard_session_urls(), replace);
+            m_keyboard_status->setText(error.isEmpty() ? tr("Saved session %1").arg(name) : error);
+            break;
+        }
+        auto urls = recovery->read_session(name);
+        if (urls.isEmpty()) {
+            m_keyboard_status->setText(tr("No saved tabs for session %1").arg(name));
+            break;
+        }
+        auto existing = m_window->keyboard_session_urls();
+        int opened = 0;
+        for (auto const& url : urls) {
+            if (existing.removeOne(url))
+                continue;
+            if (auto target = ak_url_from_qurl(url); target.has_value()) {
+                m_window->create_deferred_tab(target.release_value(), BrowserWindow::TabLocation::end());
+                ++opened;
+            }
+        }
+        m_keyboard_status->setText(tr("Opened %1 missing tabs from %2").arg(opened).arg(name));
+        break;
+    }
+    case VaultDesktop: {
+#ifdef Q_OS_MACOS
+        auto* launch = new QProcess(this);
+        connect(launch, &QProcess::finished, this, [this, launch](int code) {
+            if (code != 0)
+                m_keyboard_status->setText(tr("macOS could not open Bitwarden Desktop"));
+            launch->deleteLater();
+        });
+        connect(launch, &QProcess::errorOccurred, this, [this, launch](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart) {
+                m_keyboard_status->setText(tr("Could not start the macOS app launcher"));
+                launch->deleteLater();
+            }
+        });
+        launch->start("/usr/bin/open", { "-b", "com.bitwarden.desktop" });
+#endif
+        break;
+    }
     case VaultSearch:
     case VaultSearchTouch: {
         auto lookup = KeyboardBindings::vault_lookup_url(QUrl(qstring_from_ak_string(url().serialize())), command->action == VaultSearchTouch);
@@ -390,6 +530,10 @@ void Tab::execute_keyboard_command(QString const& text)
         break;
     }
     case Userscript: {
+        if (command->argument.isEmpty()) {
+            show_keyboard_prompt("run ");
+            break;
+        }
         auto directory = QFileInfo(Application::the().keyboard_config_path()).absoluteDir().filePath("userscripts");
         run_keyboard_userscript(directory, command->argument, QUrl(qstring_from_ak_string(url().serialize())), *this,
             [this](QString message) { m_keyboard_status->setText(message); });
@@ -1778,11 +1922,6 @@ bool Tab::event(QEvent* event)
 
 bool Tab::eventFilter(QObject* watched, QEvent* event)
 {
-    if (watched == m_keyboard_prompt && event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
-        m_keyboard_prompt->hide();
-        view().setFocus();
-        return true;
-    }
     if (m_bookmark_popover && watched == m_bookmark_popover) {
         if (event->type() == QEvent::Show)
             view().set_vim_editing_popup(m_bookmark_popover);
