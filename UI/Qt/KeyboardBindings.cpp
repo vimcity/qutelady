@@ -35,6 +35,7 @@ static constexpr CommandDefinition commands[] = {
     { "reload", KeyboardAction::Reload, "r" },
     { "tab-next", KeyboardAction::NextTab, "J" },
     { "tab-prev", KeyboardAction::PreviousTab, "K" },
+    { "tab-last", KeyboardAction::LastTab, "<Ctrl-Tab>" },
     { "tab-close", KeyboardAction::Close, "x" },
     { "undo", KeyboardAction::Undo, "X" },
     { "find", KeyboardAction::Find, "/" },
@@ -127,6 +128,14 @@ QString KeyboardBindings::match(QString const& sequence, bool& is_prefix) const
 
 QString KeyboardBindings::key_text(QKeyEvent const& event)
 {
+#ifdef Q_OS_MACOS
+    // Qt maps the physical Control key to Meta on macOS.
+    constexpr auto control = Qt::MetaModifier;
+#else
+    constexpr auto control = Qt::ControlModifier;
+#endif
+    if (event.key() == Qt::Key_Tab && event.modifiers() == control)
+        return "<Ctrl-Tab>";
     if (event.modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier))
         return {};
     auto const text = event.text();

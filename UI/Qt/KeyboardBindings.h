@@ -11,7 +11,7 @@ namespace Ladybird {
 
 enum class KeyboardAction {
     Hint, HintTab, Insert, Left, Down, Up, Right, ScrollDown20, ScrollUp20,
-    Top, Bottom, Back, Forward, Reload, NextTab, PreviousTab, Close, Undo,
+    Top, Bottom, Back, Forward, Reload, NextTab, PreviousTab, LastTab, Close, Undo,
     Find, FindNext, FindPrevious, Prompt, Open, OpenTab, ReloadConfig
 };
 

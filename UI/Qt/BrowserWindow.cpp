@@ -1276,6 +1276,7 @@ void BrowserWindow::set_current_tab(Tab* tab)
         m_current_tab->view().set_current_tab_of_window(false);
     }
 
+    m_last_focused_tab = m_current_tab;
     m_current_tab = tab;
     m_background_tabs_from_current_tab.clear();
 
@@ -1337,6 +1338,15 @@ void BrowserWindow::reposition_page_cards()
             continue;
         card->reposition(*view, top_offset);
         top_offset += card->height() + CARD_SPACING;
+    }
+}
+
+void BrowserWindow::activate_last_tab()
+{
+    if (m_last_focused_tab) {
+        auto index = tab_index(m_last_focused_tab);
+        if (index >= 0)
+            activate_tab(index);
     }
 }
 

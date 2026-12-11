@@ -3186,6 +3186,14 @@ bool WebContentView::event(QEvent* event)
 
     if (event->type() == QEvent::ShortcutOverride) {
         auto* key_event = static_cast<QKeyEvent*>(event);
+        if (vim_page_routing_enabled() && !vim_editor_has_keys() && !m_vim_insert_mode) {
+            auto key = KeyboardBindings::key_text(*key_event);
+            bool prefix = false;
+            if (!key.isEmpty() && (!Application::the().keyboard_bindings().match(key, prefix).isEmpty() || prefix)) {
+                event->accept();
+                return true;
+            }
+        }
         if (is_browser_reserved_shortcut(*key_event, *window())) {
             event->ignore();
             return false;

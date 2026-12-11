@@ -296,6 +296,9 @@ void Tab::execute_keyboard_command(QString const& text)
     case PreviousTab:
         m_window->open_previous_tab();
         break;
+    case LastTab:
+        m_window->activate_last_tab();
+        break;
     case Close:
         m_window->request_to_close_tab(tab_index());
         break;

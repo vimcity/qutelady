@@ -210,6 +210,7 @@ public:
     void update_tab_audio_button(Tab&);
     // Opens a window's restored tabs, keeping the session rows the store re-adopted for them.
     void restore_tabs(Vector<RestoredSessionTab> const&, i64 active_tab_index);
+    void activate_last_tab();
     Tab* current_tab() const { return m_current_tab; }
 
     enum class PageCardSlot : u8 {
@@ -386,6 +387,7 @@ private:
 
     TabWidget* m_tabs_container { nullptr };
     Tab* m_current_tab { nullptr };
+    QPointer<Tab> m_last_focused_tab;
 
     struct SidebarLayout {
         bool vertical_tabs_enabled { false };
