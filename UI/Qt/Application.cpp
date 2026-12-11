@@ -1444,7 +1444,7 @@ void Application::write_url_backup()
 void Application::create_session_store(ByteString const& data_directory, bool persists_sessions)
 {
     if (persists_sessions) {
-        m_keyboard_recovery = make<KeyboardRecovery>(qstring_from_ak_string(data_directory));
+        m_keyboard_recovery = std::make_unique<KeyboardRecovery>(qstring_from_ak_string(data_directory));
         m_url_backup_timer = new QTimer(m_application.ptr());
         m_url_backup_timer->setSingleShot(true);
         m_url_backup_timer->setInterval(350);
