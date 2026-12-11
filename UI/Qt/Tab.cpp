@@ -50,9 +50,7 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QCompleter>
-#include <QListWidget>
 #include <QCursor>
-#include <QLineEdit>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -63,6 +61,8 @@
 #include <QHBoxLayout>
 #include <QImage>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QLocale>
 #include <QMenu>
 #include <QMessageBox>

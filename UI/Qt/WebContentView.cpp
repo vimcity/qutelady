@@ -48,6 +48,7 @@
 #    include <UI/Qt/MacWindow.h>
 #endif
 #include <UI/Qt/InputMethodUtils.h>
+#include <UI/Qt/KeyboardBindings.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/PlainText.h>
 #include <UI/Qt/PlatformColors.h>
@@ -56,7 +57,6 @@
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/WaylandPointerLock.h>
-#include <UI/Qt/KeyboardBindings.h>
 #include <UI/Qt/WebContentView.h>
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
 #    include <UI/Qt/WaylandPageSurface.h>
