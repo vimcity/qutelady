@@ -27,8 +27,6 @@ static constexpr CommandDefinition commands[] = {
     { "scroll-down", KeyboardAction::Down, "j" },
     { "scroll-up", KeyboardAction::Up, "k" },
     { "scroll-right", KeyboardAction::Right, "l" },
-    { "scroll-down-20", KeyboardAction::ScrollDown20, "d" },
-    { "scroll-up-20", KeyboardAction::ScrollUp20, "u" },
     { "scroll-top", KeyboardAction::Top, "gg" },
     { "scroll-bottom", KeyboardAction::Bottom, "G" },
     { "back", KeyboardAction::Back, "H" },
@@ -56,6 +54,8 @@ static QMap<QString, QString> defaults()
     QMap<QString, QString> result;
     for (auto const& definition : commands)
         result.insert(QString::fromLatin1(definition.key), QString::fromLatin1(definition.name));
+    result.insert("d", "scroll-down 20");
+    result.insert("u", "scroll-up 20");
     return result;
 }
 
@@ -79,6 +79,20 @@ std::optional<KeyboardCommand> KeyboardBindings::parse(QString const& input)
     for (auto const& definition : commands) {
         if (text == QLatin1String(definition.name))
             return KeyboardCommand { definition.action, {} };
+    }
+    if (text.startsWith("scroll-") && text.contains(' ')) {
+        auto parts = text.split(' ');
+        if (parts.size() != 2)
+            return {};
+        bool ok = false;
+        auto count = parts[1].toInt(&ok);
+        auto command = parse(parts[0]);
+        if (!command || !ok || count < 1 || count > 1000)
+            return {};
+        if (command->action != KeyboardAction::Up && command->action != KeyboardAction::Down && command->action != KeyboardAction::Left && command->action != KeyboardAction::Right)
+            return {};
+        command->count = count;
+        return command;
     }
     if (text.startsWith("run ") && !text.mid(4).contains(' '))
         return KeyboardCommand { KeyboardAction::Userscript, text.mid(4) };

@@ -34,6 +34,8 @@ TEST_CASE(keyboard_bindings_reload_atomically)
         EXPECT(bindings.match("d", prefix) == "tab-close");
     }
 
+    EXPECT(Ladybird::KeyboardBindings::parse("scroll-down 35")->count == 35);
+    EXPECT(!Ladybird::KeyboardBindings::parse("scroll-up -1"));
     auto lookup = Ladybird::KeyboardBindings::vault_lookup_url(QUrl("https://user:secret@example.test:8443/login?token=value#fragment"), false);
     EXPECT(lookup.toEncoded() == "raycast://extensions/jomifepe/bitwarden/search?fallbackText=example.test");
     EXPECT(Ladybird::KeyboardBindings::vault_lookup_url(QUrl("about:settings"), true).isEmpty());

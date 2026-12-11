@@ -18,8 +18,6 @@ enum class KeyboardAction {
     Down,
     Up,
     Right,
-    ScrollDown20,
-    ScrollUp20,
     Top,
     Bottom,
     Back,
@@ -46,6 +44,7 @@ enum class KeyboardAction {
 struct KeyboardCommand {
     KeyboardAction action;
     QString argument;
+    int count { 1 };
 };
 
 class KeyboardBindings {

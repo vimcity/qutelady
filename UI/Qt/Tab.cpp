@@ -312,22 +312,16 @@ void Tab::execute_keyboard_command(QString const& text)
         view().enter_keyboard_insert_mode();
         break;
     case Left:
-        view().scroll_for_vim_navigation('h');
+        view().scroll_for_vim_navigation('h', command->count);
         break;
     case Down:
-        view().scroll_for_vim_navigation('j');
+        view().scroll_for_vim_navigation('j', command->count);
         break;
     case Up:
-        view().scroll_for_vim_navigation('k');
+        view().scroll_for_vim_navigation('k', command->count);
         break;
     case Right:
-        view().scroll_for_vim_navigation('l');
-        break;
-    case ScrollDown20:
-        view().scroll_for_vim_navigation('D');
-        break;
-    case ScrollUp20:
-        view().scroll_for_vim_navigation('U');
+        view().scroll_for_vim_navigation('l', command->count);
         break;
     case Top:
         view().scroll_for_vim_navigation('g');

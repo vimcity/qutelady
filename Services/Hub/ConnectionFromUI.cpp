@@ -1578,36 +1578,21 @@ void ConnectionFromUI::view_vim_link_hints(u64 view_id, u8 command, u8 first, u8
     }
 }
 
-void ConnectionFromUI::view_scroll_for_vim_navigation(u64 view_id, u8 command)
+void ConnectionFromUI::view_scroll_for_vim_navigation(u64 view_id, u8 command, i32 count)
 {
     auto* view = find_view(view_id);
-    if (!view)
+    if (!view || !Application::browser_options().vim_navigation || count < 1 || count > 1000)
         return;
 
+    int distance = 40 * count;
     switch (command) {
-    case 'D':
-        view->run_javascript("void window.scrollBy(0, 800)"_string);
-        break;
-    case 'U':
-        view->run_javascript("void window.scrollBy(0, -800)"_string);
-        break;
-    case 'd':
-        view->run_javascript("void window.scrollBy(0, window.innerHeight / 2)"_string);
-        break;
-    case 'u':
-        view->run_javascript("void window.scrollBy(0, -window.innerHeight / 2)"_string);
-        break;
     case 'h':
-        view->run_javascript("void window.scrollBy(-40, 0)"_string);
+    case 'l':
+        view->run_javascript(MUST(String::formatted("void window.scrollBy({}, 0)", command == 'h' ? -distance : distance)));
         break;
     case 'j':
-        view->run_javascript("void window.scrollBy(0, 40)"_string);
-        break;
     case 'k':
-        view->run_javascript("void window.scrollBy(0, -40)"_string);
-        break;
-    case 'l':
-        view->run_javascript("void window.scrollBy(40, 0)"_string);
+        view->run_javascript(MUST(String::formatted("void window.scrollBy(0, {})", command == 'k' ? -distance : distance)));
         break;
     case 'g':
         view->run_javascript("void window.scrollTo(window.scrollX, 0)"_string);
