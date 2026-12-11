@@ -125,3 +125,10 @@ if (APPLE AND LADYBIRD_ENABLE_SPARKLE)
     set_property(TARGET TestUIQt TestEventLoopImplementation TestFullscreenDebounce
         APPEND PROPERTY BUILD_RPATH "${sparkle_frameworks_directory}")
 endif()
+
+if (APPLE AND TARGET Qt6::GuiPrivate)
+    add_executable(TestKeyboardBrowser EXCLUDE_FROM_ALL TestKeyboardBrowser.cpp)
+    target_link_libraries(TestKeyboardBrowser PRIVATE ladybird_impl Qt::GuiPrivate)
+    target_compile_definitions(TestKeyboardBrowser PRIVATE KEYBOARD_HELPER_DIR="$<TARGET_FILE_DIR:ladybird>")
+    add_dependencies(TestKeyboardBrowser ladybird)
+endif()

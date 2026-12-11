@@ -37,12 +37,11 @@ void run_keyboard_userscript(QString const& directory, QString const& name, QUrl
         return;
     }
     auto response_path = temporary->filePath("response");
-    QFile response(response_path);
-    if (!response.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+    auto response = std::make_shared<QFile>(response_path);
+    if (!response->open(QIODevice::ReadWrite | QIODevice::NewOnly)) {
         report("Could not create the userscript response file");
         return;
     }
-    response.close();
     QProcessEnvironment environment;
     environment.insert("HOME", QDir::homePath());
     environment.insert("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin");
@@ -63,11 +62,11 @@ void run_keyboard_userscript(QString const& directory, QString const& name, QUrl
             report("Userscript failed to start");
         process->deleteLater();
     });
-    QObject::connect(process, &QProcess::finished, process, [process, temporary, response_path, report, receiver_guard](int code, QProcess::ExitStatus status) {
+    QObject::connect(process, &QProcess::finished, process, [process, temporary, response, report, receiver_guard](int code, QProcess::ExitStatus status) {
         QString message;
-        QFile result(response_path);
-        if (result.open(QIODevice::ReadOnly)) {
-            auto line = result.readLine(4097);
+        // Read the regular file opened by the browser, even if the helper replaced its path.
+        if (response->seek(0)) {
+            auto line = response->readLine(4098);
             if (line.size() <= 4096 && (line.startsWith("message-info ") || line.startsWith("message-error ")))
                 message = QString::fromUtf8(line.mid(line.indexOf(' ') + 1)).trimmed();
         }
