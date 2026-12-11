@@ -103,7 +103,7 @@ def main():
     print(checks.stdout, flush=True)
     if not re.search(r"Running [1-9][0-9]* cases", checks.stdout):
         raise SystemExit("No keyboard tests ran")
-    subprocess.run(["Build/release/bin/TestKeyboardBrowser", "--test-mode"], cwd=candidate, check=True, timeout=75)
+    subprocess.run(["Build/release/bin/KeyboardTest/Contents/MacOS/TestKeyboardBrowser", "--test-mode"], cwd=candidate, check=True, timeout=75)
     print(f"Built {git('rev-parse', 'HEAD', cwd=candidate)} at {candidate / BROWSER}", flush=True)
 
 

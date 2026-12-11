@@ -131,5 +131,12 @@ if (APPLE AND TARGET Qt6::GuiPrivate)
     add_executable(TestKeyboardBrowser EXCLUDE_FROM_ALL TestKeyboardBrowser.cpp)
     target_link_libraries(TestKeyboardBrowser PRIVATE ladybird_impl Qt::GuiPrivate)
     target_compile_definitions(TestKeyboardBrowser PRIVATE KEYBOARD_HELPER_DIR="$<TARGET_FILE_DIR:ladybird>")
+    # The Qt UI finds its resources relative to the executable, as in the shipping app.
+    # Give the test its own layout so building it cannot alter the signed browser bundle.
+    set(keyboard_test_contents "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/KeyboardTest/Contents")
+    set_target_properties(TestKeyboardBrowser PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${keyboard_test_contents}/MacOS")
+    add_custom_command(TARGET TestKeyboardBrowser POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E create_symlink "$<TARGET_FILE_DIR:ladybird>/../Resources" "${keyboard_test_contents}/Resources"
+        VERBATIM)
     add_dependencies(TestKeyboardBrowser ladybird)
 endif()
