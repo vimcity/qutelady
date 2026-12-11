@@ -1147,7 +1147,7 @@ void WebContentPage::did_click_link(Web::HTML::PreparedNavigationDescriptor navi
 
 void WebContentPage::select_vim_link_hint(String const& script, VimHintAction action)
 {
-    if (!displays_tab())
+    if (!has_traversable() || !displays_tab())
         return;
     auto request_id = m_next_vim_hint_request++;
     m_pending_vim_hint_request = PendingVimHint { request_id, traversable().active_document().id(), action };
@@ -1160,7 +1160,11 @@ void WebContentPage::did_select_vim_link_hint(u64 request_id, Optional<Web::HTML
     if (!m_pending_vim_hint_request.has_value() || m_pending_vim_hint_request->request_id != request_id)
         return;
     auto request = m_pending_vim_hint_request.release_value();
-    if (!displays_tab() || traversable().active_document().id() != request.document_id || !navigation.has_value())
+    if (!has_traversable() || !displays_tab() || !navigation.has_value())
+        return;
+    auto const& document = traversable().active_document();
+    auto const& source = navigation->source_snapshot_params.fetch_client;
+    if (document.id() != request.document_id || !source.has_value() || source->id != document.relevant_global_object().relevant_settings_object().id())
         return;
 
     auto const scheme = navigation->url.scheme();
