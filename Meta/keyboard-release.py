@@ -96,6 +96,14 @@ def main():
     subprocess.run(["cmake", "--build", "Build/release", "--target", "ladybird", "--parallel", "2"],
                    cwd=candidate, env=env, check=True)
     subprocess.run([sys.executable, "Tests/UI/Qt/check-keyboard-hints.py", BROWSER], cwd=candidate, check=True)
+    subprocess.run(["cmake", "--build", "Build/release", "--target", "TestUIQt", "TestKeyboardBrowser",
+                    "--parallel", "2"], cwd=candidate, env=env, check=True)
+    checks = subprocess.run(["Build/release/bin/TestUIQt", "keyboard_*"], cwd=candidate, check=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+    print(checks.stdout, flush=True)
+    if not re.search(r"Running [1-9][0-9]* cases", checks.stdout):
+        raise SystemExit("No keyboard tests ran")
+    subprocess.run(["Build/release/bin/TestKeyboardBrowser", "--test-mode"], cwd=candidate, check=True, timeout=75)
     print(f"Built {git('rev-parse', 'HEAD', cwd=candidate)} at {candidate / BROWSER}", flush=True)
 
 
