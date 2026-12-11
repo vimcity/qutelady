@@ -44,6 +44,7 @@ static constexpr CommandDefinition commands[] = {
     { "find-prev", KeyboardAction::FindPrevious, "N" },
     { "vault-search", KeyboardAction::VaultSearch, ",P" },
     { "vault-search-touch", KeyboardAction::VaultSearchTouch, ",p" },
+    { "recover", KeyboardAction::Recover, ",R" },
     { "command", KeyboardAction::Prompt, ":" },
     { "open", KeyboardAction::Open, "o" },
     { "open -t", KeyboardAction::OpenTab, "O" },

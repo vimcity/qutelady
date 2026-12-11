@@ -349,6 +349,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     Optional<StringView> profile_name;
     Optional<StringView> profile_path;
     bool disable_vim_navigation = false;
+    bool recover_blank = false;
     bool temporary_profile = false;
     bool allow_popups = false;
     bool disable_scripting = false;
@@ -457,6 +458,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
 #if !defined(AK_OS_ANDROID)
     args_parser.add_option(stats_log_directory, "Directory for process statistics (JSON lines)", "stats-log-dir", 0, "path");
     args_parser.add_option(profile_name, "Select or create a named profile", "profile", 0, "name");
+    args_parser.add_option(recover_blank, "Start with a blank tab for manual session recovery", "recover-blank");
     args_parser.add_option(disable_vim_navigation, "Use standard page key handling", "no-keyboard-navigation", 0);
     args_parser.add_option(profile_path, "Use a self-contained profile at an absolute path", "profile-path", 0, "path");
     args_parser.add_option(temporary_profile, "Use a temporary profile that is removed on clean shutdown", "temporary-profile");
@@ -610,6 +612,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
 
     m_browser_options = {
         .vim_navigation = !disable_vim_navigation,
+        .recover_blank = recover_blank,
         .urls = {},
         .raw_urls = move(raw_urls),
         .headless_mode = headless_mode,

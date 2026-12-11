@@ -48,7 +48,9 @@
 #include <QCalendarWidget>
 #include <QClipboard>
 #include <QColorDialog>
+#include <QComboBox>
 #include <QCompleter>
+#include <QListWidget>
 #include <QCursor>
 #include <QLineEdit>
 #include <QDesktopServices>
@@ -243,6 +245,56 @@ void Tab::show_keyboard_prompt(QString const& initial)
     m_keyboard_prompt->setCursorPosition(initial.size());
 }
 
+void Tab::show_url_recovery()
+{
+    auto* recovery = Application::the().keyboard_recovery();
+    if (m_window->is_private() == WebView::IsPrivate::Yes || !recovery || recovery->generations().isEmpty()) {
+        m_keyboard_status->setText(tr("No URL backups available in this window"));
+        return;
+    }
+    auto* dialog = new QDialog(this);
+    dialog->setWindowTitle(tr("Recover tabs"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto* layout = new QVBoxLayout(dialog);
+    auto* generations = new QComboBox(dialog);
+    generations->setAccessibleName(tr("Backup generation"));
+    generations->addItems(recovery->generations());
+    layout->addWidget(generations);
+    auto* list = new QListWidget(dialog);
+    list->setAccessibleName(tr("Choose URLs to reopen"));
+    layout->addWidget(list);
+    auto populate = [recovery, list](QString const& generation) {
+        list->clear();
+        for (auto const& url : recovery->read(generation)) {
+            auto* item = new QListWidgetItem(QString::fromUtf8(url.toEncoded()), list);
+            item->setCheckState(Qt::Unchecked);
+        }
+    };
+    connect(generations, &QComboBox::currentTextChanged, dialog, populate);
+    populate(generations->currentText());
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Open | QDialogButtonBox::Cancel, dialog);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, [this, dialog, list] {
+        bool first = true;
+        for (int index = 0; index < list->count(); ++index) {
+            auto* item = list->item(index);
+            if (item->checkState() != Qt::Checked)
+                continue;
+            if (auto url = ak_url_from_qurl(QUrl(item->text())); url.has_value()) {
+                if (first)
+                    m_window->new_tab_from_url(*url, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::end());
+                else
+                    m_window->create_deferred_tab(url.release_value(), BrowserWindow::TabLocation::end());
+                first = false;
+            }
+        }
+        dialog->accept();
+    });
+    dialog->resize(700, 380);
+    dialog->open();
+}
+
 void Tab::execute_keyboard_command(QString const& text)
 {
     auto command = KeyboardBindings::parse(text);
@@ -349,6 +401,9 @@ void Tab::execute_keyboard_command(QString const& text)
             [this](QString message) { m_keyboard_status->setText(message); });
         break;
     }
+    case Recover:
+        show_url_recovery();
+        break;
     case ReloadConfig: {
         auto error = Application::the().reload_keyboard_bindings();
         m_keyboard_status->setText(error.isEmpty() ? tr("Keyboard bindings reloaded") : error);

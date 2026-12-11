@@ -7,6 +7,7 @@
 #pragma once
 
 #include <UI/Qt/KeyboardBindings.h>
+#include <UI/Qt/KeyboardRecovery.h>
 
 #include <AK/ByteString.h>
 #include <AK/Function.h>
@@ -92,6 +93,9 @@ public:
     static WebView::BrowserOptions const& browser_options() { return WebView::Application::browser_options(); }
 #endif
 
+    void schedule_url_backup();
+    void write_url_backup();
+    KeyboardRecovery* keyboard_recovery() { return m_keyboard_recovery.ptr(); }
     KeyboardBindings& keyboard_bindings() { return m_keyboard_bindings; }
     QString reload_keyboard_bindings() { return m_keyboard_config_error = m_keyboard_bindings.load(m_keyboard_config_path); }
     QString const& keyboard_config_path() const { return m_keyboard_config_path; }
@@ -379,6 +383,8 @@ private:
 
     String m_command_line;
     Optional<u16> m_devtools_port;
+    OwnPtr<KeyboardRecovery> m_keyboard_recovery;
+    QTimer* m_url_backup_timer { nullptr };
     KeyboardBindings m_keyboard_bindings;
     QString m_keyboard_config_path;
     QString m_keyboard_config_error;

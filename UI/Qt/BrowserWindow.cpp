@@ -1081,6 +1081,10 @@ void BrowserWindow::initialize_tab(Tab* tab, Optional<SessionStore::ReopenedTab>
             tab->set_session_tab_id(session_tab_id.value());
     }
 
+    if (is_private() == WebView::IsPrivate::No) {
+        Application::the().schedule_url_backup();
+        QObject::connect(tab, &Tab::url_changed, this, [] { Application::the().schedule_url_backup(); });
+    }
     QObject::connect(tab, &Tab::title_changed, this, &BrowserWindow::tab_title_changed);
     QObject::connect(tab, &Tab::favicon_changed, this, &BrowserWindow::tab_favicon_changed);
     QObject::connect(tab, &Tab::audio_state_changed, this, &BrowserWindow::tab_audio_state_changed);
@@ -1393,6 +1397,8 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
 
     auto* tab = m_tabs_container->tab(index);
     m_tabs_container->remove_tab(index);
+    if (is_private() == WebView::IsPrivate::No)
+        Application::the().schedule_url_backup();
     if (auto session_tab_id = tab->session_tab_id(); session_tab_id.has_value()) {
         SessionStore::TabClosed closed {
             .tab_id = *session_tab_id,
@@ -2640,6 +2646,10 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
         return;
     }
 
+    if (is_private() == WebView::IsPrivate::No && !Application::the().is_quit_in_progress()) {
+        Application::the().write_url_backup();
+        Application::the().schedule_url_backup();
+    }
     Vector<Function<void()>> close_requests;
     for_each_tab([&](auto& tab) {
         close_requests.append(tab.prepare_for_window_close());

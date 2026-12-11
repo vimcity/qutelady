@@ -756,6 +756,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     m_browser_options.urls = move(state.urls);
     m_browser_options.raw_urls = move(state.raw_urls);
     m_browser_options.vim_navigation = state.vim_navigation;
+    m_browser_options.recover_blank = state.recover_blank;
     m_browser_options.new_window = state.new_window;
     m_browser_options.devtools_port = state.devtools_port;
     if (state.devtools_enabled)
@@ -1414,8 +1415,44 @@ SessionLaunchPolicy Application::launch_restore_policy() const
     return SessionLaunchPolicy::PinnedOnly;
 }
 
+void Application::schedule_url_backup()
+{
+    if (m_url_backup_timer && !m_quit_in_progress && !m_url_backup_timer->isActive())
+        m_url_backup_timer->start();
+}
+
+void Application::write_url_backup()
+{
+    if (!m_keyboard_recovery)
+        return;
+    QList<QUrl> urls;
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        auto* window = as_if<BrowserWindow>(widget);
+        if (!window || !window->isVisible() || window->is_private() == WebView::IsPrivate::Yes)
+            continue;
+        window->for_each_tab([&](Tab& tab) {
+            auto url = tab.url();
+            if (url.scheme() == "http"sv || url.scheme() == "https"sv)
+                urls.append(QUrl(qstring_from_ak_string(url.serialize())));
+        });
+    }
+    auto error = m_keyboard_recovery->save(urls);
+    if (!error.isEmpty())
+        warnln("{}", ak_string_from_qstring(error));
+}
+
 void Application::create_session_store(ByteString const& data_directory, bool persists_sessions)
 {
+    if (persists_sessions) {
+        m_keyboard_recovery = make<KeyboardRecovery>(qstring_from_ak_string(data_directory));
+        m_url_backup_timer = new QTimer(m_application.ptr());
+        m_url_backup_timer->setSingleShot(true);
+        m_url_backup_timer->setInterval(350);
+        QObject::connect(m_url_backup_timer, &QTimer::timeout, m_application.ptr(), [this] {
+            if (!m_quit_in_progress)
+                write_url_backup();
+        });
+    }
     auto session_store = [&]() -> ErrorOr<NonnullOwnPtr<SessionStore>> {
         if (!persists_sessions)
             return SessionStore::create();
@@ -1953,6 +1990,7 @@ void Application::quit()
     if (m_private_session_restart_in_progress)
         cancel_private_session_restart();
 
+    write_url_backup();
     m_quit_in_progress = true;
     m_windows_awaiting_quit_preflight.clear();
 

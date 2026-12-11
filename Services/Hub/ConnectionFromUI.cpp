@@ -638,6 +638,7 @@ Messages::HubServer::InitializeResponse ConnectionFromUI::initialize()
     state.devtools_enabled = Application::the().devtools_enabled();
     state.sandbox_is_disabled = options.disable_sandbox == WebView::DisableSandbox::Yes;
     state.vim_navigation = options.vim_navigation;
+    state.recover_blank = options.recover_blank;
     state.gpu_painting_enabled = Application::the().compositor_gpu_painting_enabled();
     state.downloads = downloads();
     state.urls = options.urls;

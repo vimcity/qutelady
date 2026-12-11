@@ -167,6 +167,7 @@ struct Hub::InitialState {
     bool devtools_enabled;
     bool sandbox_is_disabled;
     bool vim_navigation;
+    bool recover_blank;
     bool gpu_painting_enabled;
     Vector<Hub::DownloadState> downloads;
     Vector<URL::URL> urls;

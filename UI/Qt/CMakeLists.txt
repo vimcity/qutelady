@@ -42,6 +42,7 @@ add_library(ladybird_impl STATIC
     HubConnection.cpp
     Icon.cpp
     InputMethodUtils.cpp
+    KeyboardRecovery.cpp
     KeyboardBindings.cpp
     KeyboardUserscript.cpp
     JavaScriptDialog.cpp

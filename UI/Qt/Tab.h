@@ -206,6 +206,7 @@ private:
     void initialize_keyboard_controls(QBoxLayout&);
     void execute_keyboard_command(QString const&);
     void show_keyboard_prompt(QString const&);
+    void show_url_recovery();
     QLineEdit* m_keyboard_prompt { nullptr };
     QLabel* m_keyboard_status { nullptr };
     void create_tab_context_menu();
