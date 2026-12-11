@@ -84,7 +84,17 @@ def main():
     cargo_bin = Path(subprocess.check_output(["rustup", "which", "cargo"], cwd=candidate, text=True).strip()).parent
     env = dict(os.environ, CMAKE_BUILD_PARALLEL_LEVEL="2", CARGO_BUILD_JOBS="2",
                PATH=str(cargo_bin) + os.pathsep + os.environ["PATH"])
-    subprocess.run([sys.executable, "Meta/ladybird.py", "build", "-j", "2", "ladybird"], cwd=candidate, env=env, check=True)
+    # The configure preset can find Homebrew Rust before PATH. Configure dependencies
+    # with the upstream driver, then set both cached compiler paths before compiling.
+    subprocess.run([sys.executable, "Meta/ladybird.py", "build", "-j", "2", "help"], cwd=candidate, env=env, check=True, stdout=subprocess.DEVNULL)
+    main_tree = Path(git("worktree", "list", "--porcelain", cwd=candidate).splitlines()[0].removeprefix("worktree "))
+    env.update(LADYBIRD_SOURCE_DIR=str(candidate), LADYBIRD_MAIN_SOURCE_DIR=str(main_tree),
+               VCPKG_ROOT=str(main_tree / "Build/vcpkg-release"))
+    subprocess.run(["cmake", "-S", ".", "-B", "Build/release", f"-DRUST_CARGO={cargo_bin / 'cargo'}",
+                    f"-DRUST_RUSTC={cargo_bin / 'rustc'}", "-DLADYBIRD_ENABLE_SPARKLE=OFF"],
+                   cwd=candidate, env=env, check=True)
+    subprocess.run(["cmake", "--build", "Build/release", "--target", "ladybird", "--parallel", "2"],
+                   cwd=candidate, env=env, check=True)
     subprocess.run([sys.executable, "Tests/UI/Qt/check-keyboard-hints.py", BROWSER], cwd=candidate, check=True)
     print(f"Built {git('rev-parse', 'HEAD', cwd=candidate)} at {candidate / BROWSER}", flush=True)
 
