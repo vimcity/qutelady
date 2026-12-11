@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QUrlQuery>
 #include <UI/Qt/KeyboardBindings.h>
 #include <algorithm>
 #include <iterator>
@@ -41,6 +42,8 @@ static constexpr CommandDefinition commands[] = {
     { "find", KeyboardAction::Find, "/" },
     { "find-next", KeyboardAction::FindNext, "n" },
     { "find-prev", KeyboardAction::FindPrevious, "N" },
+    { "vault-search", KeyboardAction::VaultSearch, ",P" },
+    { "vault-search-touch", KeyboardAction::VaultSearchTouch, ",p" },
     { "command", KeyboardAction::Prompt, ":" },
     { "open", KeyboardAction::Open, "o" },
     { "open -t", KeyboardAction::OpenTab, "O" },
@@ -65,6 +68,7 @@ QStringList KeyboardBindings::names()
     QStringList result;
     for (auto const& definition : commands)
         result.append(QString::fromLatin1(definition.name));
+    result.append("run");
     return result;
 }
 
@@ -75,6 +79,8 @@ std::optional<KeyboardCommand> KeyboardBindings::parse(QString const& input)
         if (text == QLatin1String(definition.name))
             return KeyboardCommand { definition.action, {} };
     }
+    if (text.startsWith("run ") && !text.mid(4).contains(' '))
+        return KeyboardCommand { KeyboardAction::Userscript, text.mid(4) };
     if (text.startsWith("open -t "))
         return KeyboardCommand { KeyboardAction::OpenTab, text.mid(8).trimmed() };
     if (text.startsWith("open ") && !text.startsWith("open -"))
@@ -124,6 +130,17 @@ QString KeyboardBindings::match(QString const& sequence, bool& is_prefix) const
     auto it = m_bindings.lowerBound(sequence);
     is_prefix = it != m_bindings.end() && it.key() != sequence && it.key().startsWith(sequence);
     return it != m_bindings.end() && it.key() == sequence ? it.value() : QString {};
+}
+
+QUrl KeyboardBindings::vault_lookup_url(QUrl const& page, bool touch)
+{
+    if ((page.scheme() != "http" && page.scheme() != "https") || page.host().isEmpty())
+        return {};
+    QUrl result(touch ? "raycast://extensions/jomifepe/bitwarden/search-touch-id" : "raycast://extensions/jomifepe/bitwarden/search");
+    QUrlQuery query;
+    query.addQueryItem("fallbackText", page.host());
+    result.setQuery(query);
+    return result;
 }
 
 QString KeyboardBindings::key_text(QKeyEvent const& event)

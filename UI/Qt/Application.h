@@ -94,6 +94,7 @@ public:
 
     KeyboardBindings& keyboard_bindings() { return m_keyboard_bindings; }
     QString reload_keyboard_bindings() { return m_keyboard_config_error = m_keyboard_bindings.load(m_keyboard_config_path); }
+    QString const& keyboard_config_path() const { return m_keyboard_config_path; }
     QString const& keyboard_config_error() const { return m_keyboard_config_error; }
 
     Optional<u16> devtools_port() const { return m_devtools_port; }

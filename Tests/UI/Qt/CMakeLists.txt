@@ -35,6 +35,7 @@ set(TEST_SOURCES
     TestHiddenPageSizing.cpp
     TestJavaScriptDialog.cpp
     TestKeyboardBindings.cpp
+    TestKeyboardUserscript.cpp
     TestLadybirdMenu.cpp
     TestLocationEdit.cpp
     TestNativeTextEditingLineEdit.cpp

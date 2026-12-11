@@ -43,6 +43,7 @@ add_library(ladybird_impl STATIC
     Icon.cpp
     InputMethodUtils.cpp
     KeyboardBindings.cpp
+    KeyboardUserscript.cpp
     JavaScriptDialog.cpp
     LadybirdButton.cpp
     LocationEdit.cpp

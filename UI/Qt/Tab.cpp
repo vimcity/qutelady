@@ -27,6 +27,7 @@
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/JavaScriptDialog.h>
+#include <UI/Qt/KeyboardUserscript.h>
 #include <UI/Qt/LadybirdButton.h>
 #if defined(AK_OS_MACOS)
 #    include <UI/Qt/MacWindow.h>
@@ -50,6 +51,7 @@
 #include <QCompleter>
 #include <QCursor>
 #include <QLineEdit>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDynamicPropertyChangeEvent>
@@ -332,6 +334,19 @@ void Tab::execute_keyboard_command(QString const& text)
             m_window->new_tab_from_url(*destination, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
         else
             navigate(*destination);
+        break;
+    }
+    case VaultSearch:
+    case VaultSearchTouch: {
+        auto lookup = KeyboardBindings::vault_lookup_url(QUrl(qstring_from_ak_string(url().serialize())), command->action == VaultSearchTouch);
+        if (lookup.isEmpty() || !QDesktopServices::openUrl(lookup))
+            m_keyboard_status->setText(tr("Could not open the vault lookup for this site"));
+        break;
+    }
+    case Userscript: {
+        auto directory = QFileInfo(Application::the().keyboard_config_path()).absoluteDir().filePath("userscripts");
+        run_keyboard_userscript(directory, command->argument, QUrl(qstring_from_ak_string(url().serialize())), *this,
+            [this](QString message) { m_keyboard_status->setText(message); });
         break;
     }
     case ReloadConfig: {
