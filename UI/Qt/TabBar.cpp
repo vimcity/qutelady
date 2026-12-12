@@ -30,6 +30,7 @@
 #    include <UI/Qt/MacWindow.h>
 #endif
 #include <UI/Qt/HiddenPageSizing.h>
+#include <UI/Qt/KeyboardTheme.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/Motion.h>
 #include <UI/Qt/Popover.h>
@@ -117,7 +118,11 @@ static constexpr qreal UNLOADED_TAB_FAVICON_OPACITY = 0.5;
 static constexpr int HORIZONTAL_TAB_STRIP_FADE_WIDTH = 28;
 // Below this content width, a horizontal tab shows its favicon alone.
 static constexpr int HORIZONTAL_TAB_MIN_CONTENT_WIDTH_FOR_TITLE = 48;
-static constexpr int HORIZONTAL_TAB_MAX_WIDTH = 180;
+static int horizontal_tab_max_width()
+{
+    auto const& theme = Theme::keyboard_theme();
+    return theme.active() ? theme.tab_width : 180;
+}
 // A pinned tab's tile shows only its favicon. In the sidebar, the tiles sit in a grid of this many columns.
 static constexpr int PINNED_TAB_COLUMNS = 4;
 static constexpr int HORIZONTAL_PINNED_TAB_WIDTH = 44;
@@ -1112,7 +1117,7 @@ int TabBar::horizontal_tab_share() const
     }
 
     auto share = sharing_count > 0 ? remaining_width / sharing_count : 0;
-    return clamp(share, HORIZONTAL_TAB_MIN_WIDTH, HORIZONTAL_TAB_MAX_WIDTH);
+    return clamp(share, HORIZONTAL_TAB_MIN_WIDTH, horizontal_tab_max_width());
 }
 
 void TabBar::resizeEvent(QResizeEvent* event)
@@ -1207,7 +1212,13 @@ void TabBar::paintEvent(QPaintEvent*)
     // bar on every step without changing any title.
     // NB: QFont equality ignores the DPI, so the titles are also shaped again when the tab bar moves to a screen of
     //     another DPI.
+    auto const& theme = Theme::keyboard_theme();
+    auto themed = theme.active() && !Theme::is_private(Theme::chrome_palette(*this));
     auto title_font = ChromeStyle::chrome_title_font();
+    if (themed) {
+        title_font = QFont(theme.family);
+        title_font.setPixelSize(theme.tabs_size);
+    }
     if (m_tab_title_texts_font != title_font || m_tab_title_texts_dpi != logicalDpiY()) {
         m_tab_title_texts.clear();
         m_tab_title_texts_font = title_font;
@@ -1219,7 +1230,7 @@ void TabBar::paintEvent(QPaintEvent*)
 
     // In an inactive window, the tabs' titles drop to the muted color.
     auto const& chrome = Theme::chrome(*this);
-    auto tab_text_color = ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Inactive ? chrome.muted : chrome.text;
+    auto native_text_color = ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Inactive ? chrome.muted : chrome.text;
 
     if (auto rect = closing_tab_rect(); !rect.isEmpty()) {
         painter.save();
@@ -1284,6 +1295,7 @@ void TabBar::paintEvent(QPaintEvent*)
             continue;
 
         bool is_selected = index == currentIndex();
+        auto tab_text_color = themed ? theme.color(is_selected ? "tabs.selected.fg" : "tabs.fg") : native_text_color;
         auto selection = selection_of(index);
         auto hover_progress = hover_progress_of(index);
         bool is_hovered = hover_progress > 0.0;
@@ -1344,14 +1356,27 @@ void TabBar::paintEvent(QPaintEvent*)
             painter.setPen(Qt::NoPen);
             painter.drawPath(tab_path);
         }
+        if (themed && index < pinned_count && !is_selected && !is_hovered) {
+            painter.save();
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(theme.color("tabs.pinned.bg"));
+            painter.drawRoundedRect(shape_rect, 5, 5);
+            painter.restore();
+        }
         if (selection > 0.0) {
             painter.save();
             painter.setOpacity(selection);
             if (is_vertical) {
-                paint_selected_vertical_tab(painter, Theme::chrome_palette(*this), shape_rect, vertical_tab_radius);
+                if (themed) {
+                    painter.setPen(Qt::NoPen);
+                    painter.setBrush(theme.color("tabs.selected.bg"));
+                    painter.drawRoundedRect(shape_rect, vertical_tab_radius, vertical_tab_radius);
+                } else {
+                    paint_selected_vertical_tab(painter, Theme::chrome_palette(*this), shape_rect, vertical_tab_radius);
+                }
             } else {
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(ChromeStyle::chrome_active_tab_surface(Theme::chrome_palette(*this)));
+                painter.setBrush(themed ? theme.color("tabs.selected.bg") : ChromeStyle::chrome_active_tab_surface(Theme::chrome_palette(*this)));
                 painter.drawPath(tab_path);
             }
             painter.restore();
@@ -1496,17 +1521,20 @@ void TabBar::paintEvent(QPaintEvent*)
 
         auto title = tabText(index);
         auto paint_title = [&] {
-            painter.setFont(title_font);
-
-            auto title_text = m_tab_title_texts.value(title);
+            auto font = title_font;
+            if (themed && is_selected)
+                font.setBold(true);
+            painter.setFont(font);
+            auto cache_key = (font.bold() ? "B" : "R") + title;
+            auto title_text = m_tab_title_texts.value(cache_key);
             if (title_text.text().isEmpty() && !title.isEmpty()) {
                 auto single_line_title = title;
                 single_line_title.replace(QLatin1Char('\n'), QLatin1Char(' '));
                 title_text.setText(single_line_title);
                 title_text.setTextFormat(Qt::PlainText);
-                title_text.prepare(QTransform(), title_font);
+                title_text.prepare(QTransform(), font);
             }
-            title_texts.insert(title, title_text);
+            title_texts.insert(cache_key, title_text);
 
             // NB: A static text's height includes the font's leading, but a title is centered on its ascent and descent.
             auto title_size = title_text.size();
@@ -1542,7 +1570,7 @@ void TabBar::paintEvent(QPaintEvent*)
                 fade_image.fill(Qt::transparent);
                 {
                     QPainter fade_painter(&fade_image);
-                    fade_painter.setFont(title_font);
+                    fade_painter.setFont(font);
                     fade_painter.setPen(tab_text_color);
                     fade_painter.drawStaticText(title_position - QPointF(fade_rect.topLeft()), title_text);
 
@@ -1874,7 +1902,7 @@ QRect TabBar::incoming_drop_layout_rect(int position, int slot) const
     auto first_tab_rect = visual_tab_rect(0);
     auto strip_width = visual_tab_rect(count() - 1).right() + 1 - first_tab_rect.left() - (2 * HORIZONTAL_TAB_END_ROOM);
     auto available_width = (m_available_width > 0 ? m_available_width : width()) - (2 * HORIZONTAL_TAB_END_ROOM);
-    auto widest_strip_width = pinned_width + (unpinned_count * m_locked_tab_width.value_or(HORIZONTAL_TAB_MAX_WIDTH));
+    auto widest_strip_width = pinned_width + (unpinned_count * m_locked_tab_width.value_or(horizontal_tab_max_width()));
     strip_width = max(strip_width, min(widest_strip_width, available_width));
     auto unpinned_width = unpinned_count > 0 ? max(0.0, static_cast<qreal>(strip_width - pinned_width) / unpinned_count) : 0.0;
 
@@ -3107,6 +3135,10 @@ void TabBar::update_tab_button_geometry()
                 //     than fading out over the favicon.
                 if (!show_close_button && !has_room && close_button->isVisible())
                     close_button->hide();
+                if (close_button->property("keyboardSelected").toBool() != is_selected) {
+                    close_button->setProperty("keyboardSelected", is_selected);
+                    close_button->update();
+                }
                 close_button->set_tab_emphasized(is_selected || index == m_hovered_tab_index);
                 // NB: A close button that takes the favicon's place shows at once, rather than fading in where the
                 //     favicon has already gone.
@@ -5652,7 +5684,7 @@ void TabWidget::update_tab_layout()
 
     m_tab_bar->set_available_width(available_for_tabs);
 
-    auto tabs_width = m_tab_bar->horizontal_pinned_tabs_width() + ((m_tab_bar->count() - pinned_count) * HORIZONTAL_TAB_MAX_WIDTH) + (2 * HORIZONTAL_TAB_END_ROOM);
+    auto tabs_width = m_tab_bar->horizontal_pinned_tabs_width() + ((m_tab_bar->count() - pinned_count) * horizontal_tab_max_width()) + (2 * HORIZONTAL_TAB_END_ROOM);
     auto tab_bar_width = min(available_for_tabs, tabs_width + max(0, m_tab_bar->horizontal_tabs_end_offset()));
     m_tab_bar->setFixedWidth(max(0, tab_bar_width));
     place_horizontal_new_tab_button();
@@ -6027,6 +6059,12 @@ void TabBarButton::paintEvent(QPaintEvent*)
     //     surface it sits on.
     auto is_hovered = isDown() || (underMouse() && rect().contains(mapFromGlobal(QCursor::pos())));
     auto is_quiet = m_placement != Placement::RailBadge && m_role == Role::Close && !m_tab_emphasized && !is_hovered && isEnabled() && !Theme::has_increased_contrast();
+    auto const& theme = Theme::keyboard_theme();
+    if (!is_hovered && m_role == Role::Close && m_placement == Placement::Tab && theme.active() && property("keyboardSelected").toBool() && !Theme::is_private(Theme::chrome_palette(*this)) && !icon_pixmap.isNull()) {
+        QPainter tint(&icon_pixmap);
+        tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        tint.fillRect(icon_pixmap.rect(), theme.color("tabs.selected.fg"));
+    }
     auto quiet_opacity = Theme::is_dark(*this) ? QUIET_TAB_CLOSE_BUTTON_OPACITY_DARK : QUIET_TAB_CLOSE_BUTTON_OPACITY_LIGHT;
 
     QStylePainter painter(this);

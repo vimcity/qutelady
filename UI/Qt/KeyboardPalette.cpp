@@ -8,6 +8,7 @@
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/KeyboardBindings.h>
 #include <UI/Qt/KeyboardPalette.h>
+#include <UI/Qt/KeyboardTheme.h>
 #include <UI/Qt/KeyboardUserscript.h>
 #if defined(AK_OS_MACOS)
 #    include <UI/Qt/MacWindow.h>
@@ -101,6 +102,7 @@ KeyboardPalette::KeyboardPalette(Tab& tab, QBoxLayout& layout, std::function<voi
     m_rows->setFocusPolicy(Qt::NoFocus);
     m_rows->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     m_rows->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    Theme::style_keyboard_palette(*this, *m_rows);
     layout.addWidget(m_rows);
     layout.addWidget(this);
     dismiss();
@@ -177,6 +179,11 @@ void KeyboardPalette::refresh()
             if (it.key().contains(input, Qt::CaseInsensitive))
                 add_row(it.key() + "    " + it.value(), it.key());
         }
+    } else if (verb == "theme") {
+        for (auto preset : { "qute", "frappe", "native" }) {
+            if (matches(preset))
+                add_row(preset, prefix + preset);
+        }
     } else if (verb == "help" || verb == "bind") {
         auto const& entries = bindings.entries();
         for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
@@ -239,7 +246,10 @@ void KeyboardPalette::refresh()
                 add_url(tr("History"), entry.title.value_or(String {}), entry.url, true);
         }
     }
-    m_rows->setFixedHeight(qMax(0, m_rows->sizeHintForRow(0)) * qMin(6, m_rows->count()) + 2 * m_rows->frameWidth());
+    auto const& theme = Theme::keyboard_theme();
+    auto height = qMax(0, m_rows->sizeHintForRow(0));
+    auto visible_rows = qMin(theme.active() ? theme.rows : 6, m_rows->count());
+    m_rows->setFixedHeight(qMin(m_tab.height() / 2, height * visible_rows + 2 * m_rows->frameWidth()));
     m_rows->setVisible(m_rows->count() > 0);
     m_rows->setCurrentRow(-1);
 }

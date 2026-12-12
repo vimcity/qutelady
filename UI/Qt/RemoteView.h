@@ -177,7 +177,7 @@ public:
     bool has_pending_focus_changing_input() const { return !m_focus_changing_input_ids.is_empty(); }
     Function<void()> on_focus_changing_input_finished;
     Function<void(u8, URL::URL const&)> on_keyboard_target;
-    void update_vim_link_hints(u8 command, u8 first = 0, u8 second = 0) { HubConnection::the().async_view_vim_link_hints(view_id(), command, first, second); }
+    void update_vim_link_hints(u8 command, u8 first = 0, u8 second = 0);
     void scroll_for_vim_navigation(u8 command, i32 count = 1) { HubConnection::the().async_view_scroll_for_vim_navigation(view_id(), command, count); }
     String current_host_for_settings() const { return m_state.host_for_settings; }
     void update_interface_color_scheme() { HubConnection::the().async_view_update_interface_color_scheme(view_id()); }

@@ -1538,7 +1538,7 @@ void ConnectionFromUI::view_select_dropdown_closed(u64 view_id, Optional<u32> se
     }
 }
 
-void ConnectionFromUI::view_vim_link_hints(u64 view_id, u8 command, u8 first, u8 second)
+void ConnectionFromUI::view_vim_link_hints(u64 view_id, u8 command, u8 first, u8 second, u32 background, u32 foreground, u8 font_size)
 {
     auto* view = find_view(view_id);
     if (!view || !Application::browser_options().vim_navigation)
@@ -1562,8 +1562,8 @@ void ConnectionFromUI::view_vim_link_hints(u64 view_id, u8 command, u8 first, u8
     case 'z':
     case 't': {
         bool browser_page = command == 'f' && view->url().scheme() == "about"sv;
-        auto script = MUST(String::formatted("{}('{}', {})", show_vim_link_hints_script,
-            static_cast<char>(command), browser_page ? "true"sv : "false"sv));
+        auto script = MUST(String::formatted("{}('{}', {}, {}, {}, {})", show_vim_link_hints_script,
+            static_cast<char>(command), browser_page ? "true"sv : "false"sv, background, foreground, font_size));
         if (command == 'a')
             view->page().select_vim_link_hint(script, WebView::WebContentPage::VimHintAction::LinkTarget);
         else

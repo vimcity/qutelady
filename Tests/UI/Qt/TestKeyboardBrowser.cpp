@@ -9,18 +9,20 @@
 #include <QApplication>
 #include <QDir>
 #include <QFile>
-#include <QListWidget>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QTemporaryDir>
 #include <QtCore/qtestsupport_core.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserWindow.h>
-#include <UI/Qt/KeyboardPalette.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
+#include <UI/Qt/KeyboardPalette.h>
+#include <UI/Qt/KeyboardTheme.h>
 #include <UI/Qt/StringUtils.h>
+#include <UI/Qt/Theme.h>
 #include <qpa/qwindowsysteminterface.h>
 
 namespace {
@@ -293,6 +295,65 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         editor->setText(value);
         key(*editor, Qt::Key_Return);
     };
+    auto config = QFileInfo(app->keyboard_config_path()).absoluteDir();
+    auto theme_file = config.filePath("theme.json");
+    auto* status = first->findChild<QLabel*>("keyboardMode");
+    if (!config.mkpath("."))
+        return Error::from_string_literal("Could not stage the keyboard theme");
+    command("theme qute");
+    if (!QFile::exists(theme_file))
+        return Error::from_string_literal("Theme command did not create profile config");
+    command("config-reload");
+    if (Ladybird::Theme::keyboard_theme().preset != "qute")
+        return Error::from_string_literal("Qute preset was not applied");
+    if (Ladybird::Theme::keyboard_theme().active()) {
+        if (Ladybird::Theme::chrome().strip != QColor("#221e35") || !status->styleSheet().contains("#16141f") || rows->font().pixelSize() != 18)
+            return Error::from_string_literal("Qute chrome, normal status or palette font is wrong");
+        key(first->view(), Qt::Key_I, "i");
+        if (!QTest::qWaitFor([&] { return status->styleSheet().contains("#89b4fa"); }, 3000))
+            return Error::from_string_literal("Insert mode did not update the status color");
+        key(first->view(), Qt::Key_Escape);
+        command("help");
+        editor->setText("help hint");
+        key(*editor, Qt::Key_Tab);
+        if (rows->count() < 6 || !rows->styleSheet().contains("#2d2b5f"))
+            return Error::from_string_literal("Themed completion view is missing");
+        if (auto output = qEnvironmentVariable("KEYBOARD_THEME_PREVIEW"); !output.isEmpty()) {
+            QTest::qWait(180);
+            auto frame = window.grab();
+            auto scale = frame.devicePixelRatio();
+            auto bottom = qRound(status->mapTo(&window, QPoint()).y() * scale);
+            if (!frame.copy(0, 0, frame.width(), qRound(window.toolbar().mapTo(&window, QPoint(0, window.toolbar().height())).y() * scale)).save(output + "-tabs.png")
+                || !frame.copy(0, bottom, frame.width(), frame.height() - bottom).save(output + "-palette.png"))
+                return Error::from_string_literal("Could not save hidden window preview");
+        }
+        key(*editor, Qt::Key_Escape);
+    }
+    if (!write_page(theme_file, R"({"preset":"frappe","tabs.selected.bg":"#abcdef","completion.rows":4})"))
+        return Error::from_string_literal("Could not stage the Frappé preset");
+    command("config-reload");
+    auto const& style = Ladybird::Theme::keyboard_theme();
+    if (style.color("tabs.selected.bg") != QColor("#abcdef") || style.rows != 4 || style.color("statusbar.normal.fg") != QColor("#c6d0f5"))
+        return Error::from_string_literal("Frappé preset or override failed");
+    command("theme native");
+    if (style.active())
+        return Error::from_string_literal("Native theme command failed");
+    command("theme frappe");
+    if (style.preset != "frappe" || style.color("tabs.selected.bg") != QColor("#abcdef"))
+        return Error::from_string_literal("Switching themes discarded overrides");
+    for (auto bad : { R"({"preset":"frappe","tabs.bg":"oops"})", R"({"preset":"frappe","font.tabs":90})", R"({"preset":"typo"})", R"({"preset":"qute","typo":true})" }) {
+        if (!write_page(theme_file, bad))
+            return Error::from_string_literal("Could not stage invalid theme");
+        command("config-reload");
+        if (!status->text().contains("theme.json") || style.color("tabs.selected.bg") != QColor("#abcdef"))
+            return Error::from_string_literal("Invalid theme replaced a working theme");
+    }
+    if (!QFile::remove(theme_file))
+        return Error::from_string_literal("Could not remove test theme");
+    command("config-reload");
+    if (style.active() || !rows->styleSheet().isEmpty() || !status->styleSheet().isEmpty())
+        return Error::from_string_literal("Native theme did not restore");
+    outln("PASS keyboard themes, insert-mode colors, palette, overrides, invalid configuration and native fallback");
     auto start_zoom = first->view().zoom_level();
     command("zoom-in");
     if (!QTest::qWaitFor([&] { return first->view().zoom_level() > start_zoom; }, 4000))

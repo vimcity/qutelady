@@ -25,6 +25,7 @@
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/Icon.h>
+#include <UI/Qt/KeyboardTheme.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/RemoteView.h>
 #include <UI/Qt/StringUtils.h>
@@ -441,6 +442,14 @@ NonnullRefPtr<Core::Promise<ByteString>> RemoteView::selected_text()
     m_pending_selected_text.set(request_id, promise);
     HubConnection::the().async_view_request_selected_text(view_id(), request_id);
     return promise;
+}
+
+void RemoteView::update_vim_link_hints(u8 command, u8 first, u8 second)
+{
+    auto const& theme = Theme::keyboard_theme();
+    auto enabled = theme.active();
+    HubConnection::the().async_view_vim_link_hints(view_id(), command, first, second,
+        enabled ? theme.color("hints.bg").rgb() : 0, enabled ? theme.color("hints.fg").rgb() : 0, enabled ? theme.hints_size : 0);
 }
 
 void RemoteView::copy_selection()

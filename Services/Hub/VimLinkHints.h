@@ -51,7 +51,8 @@ inline constexpr auto keyboard_caret_script = R"js(
 )js"sv;
 
 inline constexpr auto show_vim_link_hints_script = R"js(
-((action, browserPage) => {
+((action, browserPage, bg, fg, size) => {
+    const hex = value => '#' + (value & 0xffffff).toString(16).padStart(6, '0');
     const inputsOnly = action === 'e' || action === 'a';
     const imagesOnly = action === 'i' || action === 'j';
     const includeFields = action === 'f' || inputsOnly;
@@ -145,8 +146,13 @@ inline constexpr auto show_vim_link_hints_script = R"js(
         const label = document.createElement('span');
         label.textContent = code;
         label.style.cssText = 'position: absolute; color: #211804; background: #ffda68; border: 1px solid #533b0b; border-radius: 3px; padding: 1px 3px; font: bold 13px monospace;';
-        label.style.left = Math.max(0, Math.min(position.left, width - 26)) + 'px';
-        label.style.top = Math.max(0, Math.min(position.top, height - 20)) + 'px';
+        if (size) {
+            label.style.color = hex(fg);
+            label.style.background = hex(bg);
+            label.style.font = 'bold ' + size + 'px "JetBrains Mono", monospace';
+        }
+        label.style.left = Math.max(0, Math.min(position.left, width - (size ? size * 2 + 8 : 26))) + 'px';
+        label.style.top = Math.max(0, Math.min(position.top, height - (size ? size * 1.6 + 4 : 20))) + 'px';
         overlay.append(label);
         entries.set(code, {link, label});
     }

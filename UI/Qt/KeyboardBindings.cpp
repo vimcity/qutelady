@@ -251,6 +251,9 @@ QStringList KeyboardBindings::names()
     for (auto const& definition : commands)
         result.append(QString::fromLatin1(definition.name));
     result.append("run");
+    result.append("theme qute");
+    result.append("theme frappe");
+    result.append("theme native");
     return result;
 }
 
@@ -281,6 +284,8 @@ std::optional<KeyboardCommand> KeyboardBindings::parse(QString const& input)
         if (text.startsWith(prefix))
             return KeyboardCommand { parse(QString::fromLatin1(name))->action, text.mid(prefix.size()).trimmed() };
     }
+    if (text == "theme qute" || text == "theme frappe" || text == "theme native")
+        return KeyboardCommand { KeyboardAction::ReloadConfig, text.mid(6) };
     if (text == "run")
         return KeyboardCommand { KeyboardAction::Userscript, {} };
     if (text.startsWith("run ") && !text.mid(4).contains(' '))

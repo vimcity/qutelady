@@ -72,6 +72,40 @@ Run these from the keyboard checkout with Go Task installed. Double-click `Build
 
 Quit Ladybird Keyboard before replacing it, then launch it again to use the new binary. To install in your own Applications folder, run `KEYBOARD_APP="$HOME/Applications/Ladybird Keyboard.app" task install`. Pass the same variable to `task run` to launch from there.
 
+## Customize the interface
+
+Run `:theme qute` for the purple tab strip and blue selected tab from the personal qutebrowser setup, `:theme frappe` for Catppuccin Frappé or `:theme native` to return to Ladybird's own appearance. These commands change the current profile immediately and save the preset. A profile without a theme file starts with native styling. The compact tab height stays fixed. Private windows retain their distinct toolbar and tabs. System high contrast takes precedence.
+
+Edit `theme.json` beside `keyboard.json` and press `,r` to reload. For the developer profile this is `~/Library/Preferences/LadybirdKeyboard/Profiles/developer/theme.json`. Invalid settings leave the last successfully loaded theme active. Switching presets keeps any explicit overrides. Remove a key to use the preset's value.
+
+```json
+{
+  "preset": "frappe",
+  "font.family": "JetBrains Mono",
+  "font.tabs": 14,
+  "font.statusbar": 18,
+  "font.completion": 18,
+  "font.hints": 18,
+  "tabs.max_width": 180,
+  "padding": 6,
+  "completion.rows": 6,
+  "tabs.selected.bg": "#8caaee",
+  "tabs.selected.fg": "#303446"
+}
+```
+
+Use integer pixel sizes. Tabs accept 9–16, the status and completion fonts 9–24, and hints 9–26. The font family applies to tabs, status, command and results. Web hints use JetBrains Mono with a monospace fallback. Set the tab width limit to 80–480, horizontal status and palette padding to 0–24, and result rows to 1–12. Results use at most half the tab height when the list opens.
+
+Color overrides accept `#RRGGBB`. Each suffix below forms a separate key, for example `statusbar.insert.bg`.
+
+| Element | Color keys |
+| --- | --- |
+| Tabs | `tabs.bg`, `tabs.fg`, `tabs.selected.bg`, `tabs.selected.fg`, `tabs.hover.bg`, `tabs.pinned.bg` |
+| Toolbar and address | `toolbar.bg`, `toolbar.fg`, `toolbar.muted`, `address.bg`, `address.focused.bg` |
+| Status and command | Use `.bg` and `.fg` on `statusbar.normal`, `statusbar.insert`, `statusbar.caret`, `statusbar.selection`, `statusbar.passthrough` or `statusbar.command` |
+| Completions | `completion.fg`, `completion.odd.bg`, `completion.even.bg`, `completion.selected.bg`, `completion.selected.fg` |
+| Hints | `hints.bg`, `hints.fg` |
+
 ## Change bindings
 
 For the local development build, the default config is `~/Library/Preferences/LadybirdKeyboard/Profiles/developer/keyboard.json`. With `--profile-path=/absolute/path`, it is `/absolute/path/config/keyboard.json`. When `XDG_CONFIG_HOME` is set, it replaces `~/Library/Preferences`. JSON uses the Qt parser bundled with the browser.

@@ -66,6 +66,7 @@
 #include <UI/Qt/EventLoopImplementationQt.h>
 #include <UI/Qt/ExternalURLHandler.h>
 #include <UI/Qt/HistoryPage.h>
+#include <UI/Qt/KeyboardTheme.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/PageCard.h>
 #include <UI/Qt/PictureInPictureWindow.h>
@@ -1152,6 +1153,11 @@ void Application::create_platform_actions()
 
 void Application::initialize_platform_actions(PageOptions const& options)
 {
+    if (browser_options().vim_navigation) {
+        auto error = Theme::load_keyboard_theme(m_keyboard_config_path);
+        if (!error.isEmpty() && m_keyboard_config_error.isEmpty())
+            m_keyboard_config_error = error;
+    }
     if (auto* hub = HubConnection::the_if_connected())
         hub->set_settings_from_hub(m_settings->serialize_json());
     m_settings->on_persist = [](JsonValue const& settings) {

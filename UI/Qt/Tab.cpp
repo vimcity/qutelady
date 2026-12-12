@@ -29,6 +29,7 @@
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/JavaScriptDialog.h>
 #include <UI/Qt/KeyboardPalette.h>
+#include <UI/Qt/KeyboardTheme.h>
 #include <UI/Qt/KeyboardUserscript.h>
 #include <UI/Qt/LadybirdButton.h>
 #if defined(AK_OS_MACOS)
@@ -222,9 +223,13 @@ void Tab::initialize_keyboard_controls(QBoxLayout& layout)
     m_keyboard_status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     auto const& error = Application::the().keyboard_config_error();
     m_keyboard_status->setText(error.isEmpty() ? tr("NORMAL") : error);
+    Theme::style_keyboard_status(*m_keyboard_status);
     layout.addWidget(m_keyboard_status);
     m_keyboard_prompt = new KeyboardPalette(*this, layout, [this](QString const& command) { execute_keyboard_command(command); });
-    m_view->on_keyboard_status = [this](QString const& message) { m_keyboard_status->setText(message); };
+    m_view->on_keyboard_status = [this](QString const& message) {
+        m_keyboard_status->setText(message);
+        Theme::style_keyboard_status(*m_keyboard_status);
+    };
     m_view->on_keyboard_target = [this](u8 action, URL::URL const& target) {
         if (!view().hasFocus() || !view().isActiveWindow())
             return;
@@ -243,7 +248,7 @@ void Tab::initialize_keyboard_controls(QBoxLayout& layout)
     m_view->on_vim_browser_command = [this](QString const& command) { execute_keyboard_command(command); };
     m_view->on_keyboard_insert_mode_changed = [this](bool insert) {
         auto const& error = Application::the().keyboard_config_error();
-        m_keyboard_status->setText(error.isEmpty() ? (insert ? tr("INSERT") : tr("NORMAL")) : error);
+        m_view->on_keyboard_status(error.isEmpty() ? (insert ? tr("INSERT") : tr("NORMAL")) : error);
     };
 }
 
@@ -388,7 +393,7 @@ void Tab::execute_keyboard_command(QString const& text)
         break;
     case Pass:
         view().enter_keyboard_passthrough();
-        m_keyboard_status->setText(tr("PASSTHROUGH · Shift-Escape to leave"));
+        m_view->on_keyboard_status(tr("PASSTHROUGH · Shift-Escape to leave"));
         break;
     case NewTab:
         m_window->open_new_tab();
@@ -887,8 +892,26 @@ void Tab::execute_keyboard_command(QString const& text)
         show_url_recovery();
         break;
     case ReloadConfig: {
-        auto error = Application::the().reload_keyboard_bindings();
-        m_keyboard_status->setText(error.isEmpty() ? tr("Keyboard bindings reloaded") : error);
+        auto error = command->argument.isEmpty() ? Application::the().reload_keyboard_bindings() : QString {};
+        if (error.isEmpty())
+            error = Theme::load_keyboard_theme(Application::the().keyboard_config_path(), command->argument);
+        if (error.isEmpty()) {
+            Theme::notify_widgets_of_palette_change();
+            for (auto* widget : QApplication::topLevelWidgets()) {
+                if (auto* browser = qobject_cast<BrowserWindow*>(widget)) {
+                    browser->tab_widget().update_tab_layout();
+                    browser->for_each_tab([](Tab& tab) {
+                        if (tab.m_keyboard_status) {
+                            Theme::style_keyboard_status(*tab.m_keyboard_status);
+                            if (auto* rows = tab.findChild<QListWidget*>("keyboardResults"))
+                                Theme::style_keyboard_palette(*tab.m_keyboard_prompt, *rows);
+                        }
+                    });
+                }
+            }
+        }
+        auto message = command->argument.isEmpty() ? tr("Bindings and theme reloaded") : tr("Theme · %1").arg(command->argument);
+        m_view->on_keyboard_status(error.isEmpty() ? message : error);
         break;
     }
     }
