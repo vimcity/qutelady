@@ -9,6 +9,9 @@
 #include <UI/Qt/KeyboardBindings.h>
 #include <UI/Qt/KeyboardPalette.h>
 #include <UI/Qt/KeyboardUserscript.h>
+#if defined(AK_OS_MACOS)
+#    include <UI/Qt/MacWindow.h>
+#endif
 #include <UI/Qt/StringUtils.h>
 
 #include <QBoxLayout>
@@ -82,18 +85,20 @@ QString KeyboardPalette::save_quickmark(QString const& name, QUrl const& url)
 }
 
 KeyboardPalette::KeyboardPalette(Tab& tab, QBoxLayout& layout, std::function<void(QString const&)> submit)
-    : QLineEdit(&tab)
+    : NativeTextEditingLineEdit(&tab)
     , m_tab(tab)
     , m_rows(new QListWidget(&tab))
     , m_address_timer(new QTimer(this))
     , m_submit(std::move(submit))
 {
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     setObjectName("keyboardCommand");
     setAccessibleName(tr("Browser command"));
     setPlaceholderText(tr("Command"));
     m_rows->setObjectName("keyboardResults");
     m_rows->setAccessibleName(tr("Command results"));
     m_rows->setFocusPolicy(Qt::NoFocus);
+    m_rows->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     m_rows->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     layout.addWidget(m_rows);
     layout.addWidget(this);
@@ -241,7 +246,10 @@ void KeyboardPalette::accept_row()
         m_history.append(command);
     }
     dismiss();
-    m_tab.view().setFocus();
+#if defined(AK_OS_MACOS)
+    make_appkit_window_first_responder(m_tab.view());
+#endif
+    m_tab.view().setFocus(Qt::ShortcutFocusReason);
     m_submit(command);
 }
 
@@ -254,7 +262,7 @@ bool KeyboardPalette::event(QEvent* event)
             return true;
         }
     }
-    return QLineEdit::event(event);
+    return NativeTextEditingLineEdit::event(event);
 }
 
 void KeyboardPalette::keyPressEvent(QKeyEvent* event)
@@ -275,7 +283,10 @@ void KeyboardPalette::keyPressEvent(QKeyEvent* event)
     }
     if (key == Qt::Key_Escape) {
         dismiss();
-        m_tab.view().setFocus();
+#if defined(AK_OS_MACOS)
+        make_appkit_window_first_responder(m_tab.view());
+#endif
+        m_tab.view().setFocus(Qt::ShortcutFocusReason);
         return;
     }
     if (key == Qt::Key_Tab || key == Qt::Key_Backtab || key == Qt::Key_Down || key == Qt::Key_Up) {
@@ -289,7 +300,7 @@ void KeyboardPalette::keyPressEvent(QKeyEvent* event)
         }
         return;
     }
-    QLineEdit::keyPressEvent(event);
+    NativeTextEditingLineEdit::keyPressEvent(event);
 }
 
 }

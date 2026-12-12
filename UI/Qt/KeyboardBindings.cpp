@@ -50,7 +50,7 @@ static constexpr CommandDefinition commands[] = {
     { "vault-search", KeyboardAction::VaultSearch, ",P" },
     { "vault-search-touch", KeyboardAction::VaultSearchTouch, ",p" },
     { "recover", KeyboardAction::Recover, ",R" },
-    { "tab", KeyboardAction::TabFocus, "b" },
+    { "tab", KeyboardAction::TabFocus, "T" },
     { "tab-move", KeyboardAction::TabMove, nullptr },
     { "tab-clone", KeyboardAction::Duplicate, nullptr },
     { "tab-pin", KeyboardAction::Pin, nullptr },
@@ -97,6 +97,7 @@ static QMap<QString, QString> defaults()
     result.insert("gC", "tab-clone");
     result.insert("gJ", "tab-move +");
     result.insert("gK", "tab-move -");
+    result.insert("b", "tab");
     result.insert("gt", "tab");
     result.insert("g0", "tab 1");
     result.insert("g$", "tab -1");

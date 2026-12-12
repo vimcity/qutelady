@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include <QLineEdit>
+#include <UI/Qt/NativeTextEditingLineEdit.h>
 #include <QMap>
 #include <QPointer>
 #include <functional>
@@ -17,7 +17,7 @@ namespace Ladybird {
 
 class Tab;
 
-class KeyboardPalette final : public QLineEdit {
+class KeyboardPalette final : public NativeTextEditingLineEdit {
 public:
     KeyboardPalette(Tab&, QBoxLayout&, std::function<void(QString const&)> submit);
     void begin(QString const&);

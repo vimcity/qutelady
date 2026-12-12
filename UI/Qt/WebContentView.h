@@ -154,7 +154,7 @@ public:
     virtual void focusOutEvent(QFocusEvent*) override;
 
     Function<void(QString const&)> on_vim_browser_command;
-    Function<void(bool)> on_vim_navigation_activity_changed;
+    Function<void(bool)> on_keyboard_insert_mode_changed;
     void start_keyboard_hints(KeyboardAction);
     void enter_keyboard_insert_mode();
     void reset_vim_prefix();
@@ -331,7 +331,7 @@ private:
     QWidget* vim_popup_input_target() const;
     bool vim_page_routing_enabled() const;
     bool vim_editor_has_keys() const;
-    void update_vim_navigation_activity();
+    void update_keyboard_mode_status();
     bool route_vim_key(QKeyEvent&);
     bool handle_vim_key(QKeyEvent const&);
     void schedule_vim_key_dispatch();
@@ -342,7 +342,7 @@ private:
     bool m_vim_field_focus_pending { false };
     bool m_vim_leaving_editor { false };
     bool m_vim_insert_mode { false };
-    bool m_vim_navigation_active { false };
+    bool m_keyboard_insert_displayed { false };
     QPointer<QWidget> m_vim_editing_popup;
     bool m_vim_ime_composing { false };
     bool m_vim_drain_scheduled { false };

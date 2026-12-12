@@ -1,0 +1,26 @@
+version: '3'
+
+tasks:
+  default:
+    cmds:
+      - task --list
+
+  build:
+    desc: Build the keyboard browser
+    cmds:
+      - python3 Meta/keyboard-local.py build
+
+  test:
+    desc: Build and run the keyboard and content-filter checks
+    cmds:
+      - python3 Meta/keyboard-local.py test
+
+  install:
+    desc: Build and replace the local app bundle, keeping a rollback copy
+    cmds:
+      - python3 Meta/keyboard-local.py install
+
+  run:
+    desc: Open the installed Ladybird Keyboard app
+    cmds:
+      - python3 Meta/keyboard-local.py run

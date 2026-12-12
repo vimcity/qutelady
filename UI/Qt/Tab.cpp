@@ -217,13 +217,16 @@ void Tab::initialize_keyboard_controls(QBoxLayout& layout)
     m_keyboard_status = new QLabel(this);
     m_keyboard_status->setTextFormat(Qt::PlainText);
     m_keyboard_status->setContentsMargins(6, 0, 6, 0);
-    m_keyboard_status->setText(Application::the().keyboard_config_error());
+    m_keyboard_status->setObjectName("keyboardMode");
+    m_keyboard_status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    auto const& error = Application::the().keyboard_config_error();
+    m_keyboard_status->setText(error.isEmpty() ? tr("NORMAL") : error);
     layout.addWidget(m_keyboard_status);
     m_keyboard_prompt = new KeyboardPalette(*this, layout, [this](QString const& command) { execute_keyboard_command(command); });
     m_view->on_vim_browser_command = [this](QString const& command) { execute_keyboard_command(command); };
-    m_view->on_vim_navigation_activity_changed = [this](bool active) {
+    m_view->on_keyboard_insert_mode_changed = [this](bool insert) {
         auto const& error = Application::the().keyboard_config_error();
-        m_keyboard_status->setText(error.isEmpty() ? (active ? tr("NORMAL") : tr("INPUT")) : error);
+        m_keyboard_status->setText(error.isEmpty() ? (insert ? tr("INSERT") : tr("NORMAL")) : error);
     };
 }
 
@@ -656,7 +659,8 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_hover_label->setContentsMargins(4, 2, 4, 2);
     m_hover_label->setAutoFillBackground(true);
 
-    tab_layout->addWidget(m_view);
+    // The page takes the spare height. The status line and palette use only their requested height.
+    tab_layout->addWidget(m_view, 1);
     if (Application::browser_options().vim_navigation)
         initialize_keyboard_controls(*tab_layout);
 

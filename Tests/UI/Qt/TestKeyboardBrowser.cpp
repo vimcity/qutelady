@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFile>
 #include <QListWidget>
+#include <QLabel>
 #include <QLineEdit>
 #include <QTemporaryDir>
 #include <QtCore/qtestsupport_core.h>
@@ -57,7 +58,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     WebView::set_helper_process_directory_for_testing(ByteString(KEYBOARD_HELPER_DIR));
 
     QTemporaryDir fixture;
-    if (!fixture.isValid() || !write_page(fixture.filePath("home.html"), "<title>Home</title><a href='form.html'>Form</a>")
+    if (!fixture.isValid() || !write_page(fixture.filePath("home.html"), "<title>Home</title><a href='form.html'>Form</a><script>addEventListener('keydown',event=>{if(event.key==='x') document.title='Page received x';})</script>")
         || !write_page(fixture.filePath("form.html"), R"(<title>Form</title><input type=email oninput="document.title=this.value">
             <input type=password oninput="document.title='Password '+this.value.length">
             <div contenteditable oninput="document.title='Editor '+this.textContent">edit</div>)"))
@@ -88,6 +89,27 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if (!ready("Home") || !view.hasFocus() || !view.isActiveWindow())
         return Error::from_string_literal("Local fixture or hidden Qt focus unavailable");
     auto* initial = window.current_tab();
+    auto* mode = initial->findChild<QLabel*>("keyboardMode");
+    if (!mode || mode->text() != "NORMAL" || !QTest::qWaitFor([&] {
+            return view.height() + mode->height() == initial->height() && view.height() > initial->height() * 9 / 10;
+        }, 3000))
+        return Error::from_string_literal("Page must fill the space above a single-line mode indicator");
+    auto original_size = window.size();
+    window.resize(860, 620);
+    if (!QTest::qWaitFor([&] {
+            return view.height() + mode->height() == initial->height() && mode->height() <= 30;
+        }, 3000))
+        return Error::from_string_literal("Resizing left unused page height");
+    window.resize(original_size);
+    key(view, Qt::Key_I, "i");
+    if (!QTest::qWaitFor([&] { return mode->text() == "INSERT"; }, 3000))
+        return Error::from_string_literal("i did not enter insert mode");
+    key(view, Qt::Key_X, "x");
+    if (!ready("Page received x") || window.tab_count() != 1)
+        return Error::from_string_literal("Insert mode did not pass a normal-mode shortcut to the page");
+    key(view, Qt::Key_Escape);
+    if (!QTest::qWaitFor([&] { return mode->text() == "NORMAL"; }, 3000))
+        return Error::from_string_literal("Escape did not return from explicit insert mode");
     auto* strip = window.findChild<QWidget*>("LadybirdTabStrip");
     if (!strip || !strip->isVisible())
         return Error::from_string_literal("Fixture started without a horizontal tab strip");
@@ -120,6 +142,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     select_hint(view);
     if (!QTest::qWaitFor([&] { return view.input_method_state().is_enabled; }, 5000))
         return Error::from_string_literal("Hint did not focus email");
+    if (mode->text() != "INSERT")
+        return Error::from_string_literal("Focused email field did not report insert mode");
     key(view, Qt::Key_X, "x");
     key(view, Qt::Key_D, "d");
     if (!ready("xd"))
@@ -166,6 +190,23 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     auto* editor = home->findChild<QLineEdit*>("keyboardCommand");
     auto* rows = home->findChild<QListWidget*>("keyboardResults");
     home->view().setFocus();
+    key(home->view(), Qt::Key_T, "T", Qt::ShiftModifier);
+    if (!editor || !rows || !QTest::qWaitFor([&] {
+            return editor->hasFocus() && editor->text() == "tab " && rows->count() == 2;
+        }, 3000))
+        return Error::from_string_literal("Shift-T did not open the tab picker");
+    if (!QTest::qWaitFor([&] {
+            auto total = home->view().height() + editor->height() + rows->height()
+                + home->findChild<QLabel*>("keyboardMode")->height();
+            return total == home->height();
+        }, 3000))
+        return Error::from_string_literal("Tab picker failed to leave the remaining height to the page");
+    auto* home_mode = home->findChild<QLabel*>("keyboardMode");
+    if (!home_mode || home_mode->text() != "NORMAL")
+        return Error::from_string_literal("Palette focus was reported as insert mode");
+    key(*editor, Qt::Key_Escape);
+    if (!QTest::qWaitFor([&] { return home->view().hasFocus() && !rows->isVisible(); }, 3000))
+        return Error::from_string_literal("Closing the tab picker did not restore page focus");
     key(home->view(), Qt::Key_Colon, ":", Qt::ShiftModifier);
     if (!editor || !rows || !QTest::qWaitFor([&] { return editor->hasFocus() && rows->isVisible() && rows->count() >= 20; }, 3000))
         return Error::from_string_literal("Colon did not immediately show available actions");
@@ -326,6 +367,6 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         return Error::from_string_literal("Native close checks did not finish closing the fixture windows");
     outln("PASS background link hint, conditional tab strip, zoom, edit URL, command recall, background open, failed-save protection, multi-window save-and-quit");
     outln("PASS palette discovery, tab selection and move, pin toggle, history, bookmarks, private history exclusion, quickmarks, aliases, script picker, deferred tab capture, named session restore and repeat load, Escape");
-    outln("PASS Qt keyboard routing, link hint, email, password, contenteditable, Escape, :open -t, close, undo");
+    outln("PASS Qt keyboard routing, full-height page layout, explicit insert/Escape, Shift-T tab picker, link hint, email, password, contenteditable, Escape, :open -t, close, undo");
     return 0;
 }

@@ -171,7 +171,7 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
         if (m_vim_leaving_editor && !input_method_state().is_enabled)
             m_vim_insert_mode = false;
         updateMicroFocus();
-        update_vim_navigation_activity();
+        update_keyboard_mode_status();
     };
 
     on_focus_changing_input_finished = [this] {
@@ -918,9 +918,9 @@ void WebContentView::set_vim_editing_popup(QWidget* popup)
         reset_vim_prefix();
         m_vim_deferred_keys.clear();
     }
-    update_vim_navigation_activity();
+    update_keyboard_mode_status();
     // Qt can finish moving focus between the popup and the browser after Show/Hide.
-    QTimer::singleShot(0, this, &WebContentView::update_vim_navigation_activity);
+    QTimer::singleShot(0, this, &WebContentView::update_keyboard_mode_status);
 }
 
 QWidget* WebContentView::vim_popup_input_target() const
@@ -949,14 +949,14 @@ bool WebContentView::vim_editor_has_keys() const
     return input_method_state().is_enabled || m_vim_ime_composing || m_vim_field_focus_pending;
 }
 
-void WebContentView::update_vim_navigation_activity()
+void WebContentView::update_keyboard_mode_status()
 {
-    bool active = vim_page_routing_enabled() && (m_vim_hint_mode || (!vim_editor_has_keys() && !m_vim_insert_mode));
-    if (active == m_vim_navigation_active)
+    bool insert = m_vim_insert_mode || vim_editor_has_keys();
+    if (insert == m_keyboard_insert_displayed)
         return;
-    m_vim_navigation_active = active;
-    if (on_vim_navigation_activity_changed)
-        on_vim_navigation_activity_changed(active);
+    m_keyboard_insert_displayed = insert;
+    if (on_keyboard_insert_mode_changed)
+        on_keyboard_insert_mode_changed(insert);
 }
 
 void WebContentView::reset_vim_prefix()
@@ -1061,13 +1061,13 @@ void WebContentView::start_keyboard_hints(KeyboardAction action)
     m_vim_hint_mode = action == KeyboardAction::Hint ? 'f' : action == KeyboardAction::HintTab ? 't' : 'b';
     m_vim_hint_prefix = 0;
     update_vim_link_hints(m_vim_hint_mode);
-    update_vim_navigation_activity();
+    update_keyboard_mode_status();
 }
 
 void WebContentView::enter_keyboard_insert_mode()
 {
     m_vim_insert_mode = true;
-    update_vim_navigation_activity();
+    update_keyboard_mode_status();
 }
 
 bool WebContentView::route_vim_key(QKeyEvent& event)
@@ -1085,7 +1085,7 @@ bool WebContentView::route_vim_key(QKeyEvent& event)
         if (!event.isAutoRepeat())
             m_vim_consumed_presses.remove(event.key());
         bool handled = handle_vim_key(event);
-        update_vim_navigation_activity();
+        update_keyboard_mode_status();
         if (!handled)
             return event.isAutoRepeat() && m_vim_consumed_presses.contains(event.key());
         m_vim_consumed_presses.set(event.key());
@@ -1212,7 +1212,7 @@ void WebContentView::inputMethodEvent(QInputMethodEvent* event)
         commit_text_from_input_method(utf16_string_from_qstring(event->commitString()), event->replacementStart(), event->replacementLength());
 
     m_vim_ime_composing = !event->preeditString().isEmpty();
-    update_vim_navigation_activity();
+    update_keyboard_mode_status();
     set_marked_text_from_input_method(utf16_string_from_qstring(event->preeditString()));
     event->accept();
 }
@@ -1668,7 +1668,7 @@ void WebContentView::update_page_focus()
     // individual events, evaluate the resulting focus state once they have all arrived.
     QTimer::singleShot(0, this, [this] {
         set_has_system_focus(hasFocus());
-        update_vim_navigation_activity();
+        update_keyboard_mode_status();
     });
 }
 
@@ -1687,7 +1687,7 @@ Optional<WebContentView::Paintable> WebContentView::current_paintable() const
 
 void WebContentView::schedule_repaint()
 {
-    update_vim_navigation_activity();
+    update_keyboard_mode_status();
 #if defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
 #    ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     release_retired_backing_stores_no_longer_painted();
@@ -3062,7 +3062,7 @@ void WebContentView::start_compositor_layer_picker(CompositorLayerPicker picker)
 {
     stop_compositor_layer_picker();
     m_compositor_layer_picker = AK::move(picker);
-    update_vim_navigation_activity();
+    update_keyboard_mode_status();
     setCursor(Qt::CrossCursor);
     // The page takes the Escape key that cancels the picking.
     window()->activateWindow();
@@ -3075,7 +3075,7 @@ void WebContentView::stop_compositor_layer_picker()
         return;
     m_compositor_layer_picker.clear();
     unsetCursor();
-    update_vim_navigation_activity();
+    update_keyboard_mode_status();
 }
 
 Web::DevicePixelPoint WebContentView::node_picker_position_for(QSinglePointEvent const& event) const

@@ -7,7 +7,7 @@ Open the packaged `Build/Ladybird Keyboard.app` in Finder. Finder identifies the
 | `;b`, then a two-letter label | Open a link in a background tab and keep reading this page |
 | `f`, then a two-letter label | Follow a link, focus a field or activate a control |
 | `F`, then a label | Open the link in a new tab |
-| `i`, Escape | Enter insert mode or return to normal mode. Editors receive ordinary typing. |
+| `i`, Escape | Enter insert mode or return to normal mode. Focusing an editable field also enters insert mode. The bottom status line shows the mode. |
 | `j`, `k`, `d`, `u` | Scroll a step or twenty steps |
 | `gg`, `G` | Scroll to the top or bottom |
 | `H`, `L` | Go back or forward |
@@ -15,7 +15,7 @@ Open the packaged `Build/Ladybird Keyboard.app` in Finder. Finder identifies the
 | `x`, `X` | Close a tab or undo a close |
 | `:` | Show the command palette and active shortcuts. Type to filter |
 | `o`, `O` | Search bookmarks and history, or enter a destination in this tab or a new one |
-| `b` | Find an open tab by number, title or URL in this window |
+| `Shift-T`, `b` | Find an open tab by number, title or URL in this window |
 | `,m`, `,M` | Find a named quickmark and open it here or in a new tab |
 | `,t1` … `,t9`, `,ts`, `,te`, `,tk`, `,tl` | Move the tab to a numbered position, start, end, left or right |
 | `yy` | Copy the current page URL |
@@ -49,6 +49,19 @@ Press Tab or Down to select a result, Shift-Tab or Up to go backwards, Enter to 
 Type `:run ` to list installed executable userscripts. Type `:quickmark-save project name` to name the current page. Use `:qma https://example.org/docs Project docs` to save an explicit URL. The quickmark picker accepts spaces in names. It reads the qutebrowser quickmarks format from a file named `quickmarks` beside `keyboard.json` (one name, a space and an HTTP(S) URL per line). To import, copy your own quickmarks file into that profile before adding entries. Duplicate names are rejected when saving from the browser.
 
 Use `:tab-pin` to toggle pinning and `:tab-clone` to duplicate the current tab. `:tab 3` selects the third tab. `:tab last` returns to the last-focused tab.
+
+## Build, install and launch
+
+Run these from the keyboard checkout with Go Task installed. Double-click `Build/Ladybird Keyboard.app` in Finder or run `task run`.
+
+| Command | Action |
+| --- | --- |
+| `task build` | Incrementally build the app under `Build/release` |
+| `task test` | Build and run keyboard, browser and content-filter checks |
+| `task install` | Build and replace the Finder app after signature and smoke checks. Keep the previous bundle beside it in a rollback directory |
+| `task run` | Open the installed app through macOS |
+
+Quit Ladybird Keyboard before replacing it, then launch it again to use the new binary. To install in your own Applications folder, run `KEYBOARD_APP="$HOME/Applications/Ladybird Keyboard.app" task install`. Pass the same variable to `task run` to launch from there.
 
 ## Change bindings
 

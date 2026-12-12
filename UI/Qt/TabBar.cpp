@@ -88,11 +88,10 @@
 namespace Ladybird {
 
 static constexpr auto LADYBIRD_TAB_MIME_TYPE = "application/x-ladybird-tab";
-static constexpr int HORIZONTAL_TAB_STRIP_HEIGHT = 35;
+static constexpr int HORIZONTAL_TAB_STRIP_HEIGHT = 29;
 // Horizontal tabs reach the bottom of the strip, where the selected tab joins the toolbar below it. What belongs to the
-// tabs, such as their contents and the new tab button, is centered on the middle of the selected tab, 20 px down the
-// strip. What belongs to the window, such as the window controls and the Ladybird button, is centered on the traffic
-// lights' line, 18 px down the strip.
+// tabs, such as their contents and the new tab button, is centered on the selected tab. What belongs to the window,
+// such as the window controls and the Ladybird button, is centered on the traffic lights' line, 18 px down the strip.
 static constexpr int HORIZONTAL_TAB_HEIGHT = HORIZONTAL_TAB_STRIP_HEIGHT;
 static constexpr int HORIZONTAL_TAB_TOP_INSET = 1;
 // NB: This is where the 12 px traffic lights are centered, at their inset from the window's top.
@@ -118,7 +117,7 @@ static constexpr qreal UNLOADED_TAB_FAVICON_OPACITY = 0.5;
 static constexpr int HORIZONTAL_TAB_STRIP_FADE_WIDTH = 28;
 // Below this content width, a horizontal tab shows its favicon alone.
 static constexpr int HORIZONTAL_TAB_MIN_CONTENT_WIDTH_FOR_TITLE = 48;
-static constexpr int HORIZONTAL_TAB_MAX_WIDTH = 232;
+static constexpr int HORIZONTAL_TAB_MAX_WIDTH = 180;
 // A pinned tab's tile shows only its favicon. In the sidebar, the tiles sit in a grid of this many columns.
 static constexpr int PINNED_TAB_COLUMNS = 4;
 static constexpr int HORIZONTAL_PINNED_TAB_WIDTH = 44;
@@ -191,7 +190,7 @@ static constexpr int HORIZONTAL_TAB_CONTENT_GAP = 8;
 static constexpr int HORIZONTAL_NEW_TAB_BUTTON_SIZE = 28;
 static constexpr int HORIZONTAL_NEW_TAB_BUTTON_FILL_SIZE = 26;
 // NB: The new tab button takes clicks from around its fill as well.
-static constexpr int HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE = 32;
+static constexpr int HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE = 26;
 static constexpr int HORIZONTAL_NEW_TAB_BUTTON_ICON_SIZE = 14;
 static constexpr qreal HORIZONTAL_NEW_TAB_BUTTON_RADIUS = 6;
 // The strip always keeps this much free after the new tab button, before the window controls or the window's edge, so
