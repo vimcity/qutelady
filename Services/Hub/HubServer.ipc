@@ -208,6 +208,7 @@ endpoint HubServer
     view_save_screenshot(u64 view_id, Gfx::ShareableBitmap bitmap) =|
     view_request_selected_text(u64 view_id, u64 request_id) =|
     view_request_close_preflight(u64 view_id, u64 request_id) =|
+    keyboard_console(u64 view_id, u64 request_id, String source) =|
     view_request_page_dumps(u64 view_id, u64 request_id, u8 section) =|
     request_platform_features_description(u64 request_id) =|
     view_prepare_for_immediate_close(u64 view_id) =|

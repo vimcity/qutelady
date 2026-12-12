@@ -488,6 +488,19 @@ void RemoteView::did_finish_close_preflight(u64 request_id, bool may_close)
         (*on_complete)(may_close);
 }
 
+NonnullRefPtr<Core::Promise<String>> RemoteView::evaluate_console(String const& source)
+{
+    auto promise = Core::Promise<String>::construct();
+    if (!m_view_id || source.bytes().size() > 65536) {
+        promise->reject(Error::from_errno(EINVAL));
+        return promise;
+    }
+    auto request_id = m_next_request_id++;
+    m_pending_page_dumps.set(request_id, promise);
+    HubConnection::the().async_keyboard_console(view_id(), request_id, source);
+    return promise;
+}
+
 NonnullRefPtr<Core::Promise<String>> RemoteView::request_page_dumps(u8 section)
 {
     auto promise = Core::Promise<String>::construct();

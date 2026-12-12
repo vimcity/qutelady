@@ -66,6 +66,7 @@ public:
 
     WebView::WebCompatReport::Page describe_page() const;
     NonnullRefPtr<Core::Promise<String>> request_page_dumps(u8 section = 0);
+    NonnullRefPtr<Core::Promise<String>> evaluate_console(String const&);
     void did_start_navigation_load(URL::URL const&);
     void did_finish_navigation_load(URL::URL const&);
 

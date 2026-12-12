@@ -12,7 +12,9 @@
 #include <Hub/VimLinkHints.h>
 #include <LibCore/Environment.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/Timer.h>
 #include <LibHTTP/HeaderList.h>
+#include <LibWebCommon/WebView/Debugger.h>
 #include <LibRequests/RequestClient.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/BrowsingSession.h>
@@ -558,6 +560,61 @@ void ConnectionFromUI::view_request_close_preflight(u64 view_id, u64 request_id)
     view->request_close_preflight([this, view_id, request_id](bool may_close) {
         async_view_close_preflight_finished(view_id, request_id, may_close);
     });
+}
+
+static String console_text(WebView::DebuggerValue const& value)
+{
+    using Type = WebView::DebuggerValueType;
+    switch (value.type) {
+    case Type::Undefined:
+        return "undefined"_string;
+    case Type::Null:
+        return "null"_string;
+    case Type::Uninitialized:
+        return "<uninitialized>"_string;
+    case Type::Boolean:
+        return value.boolean_value ? "true"_string : "false"_string;
+    case Type::Number:
+        return MUST(String::formatted("{}", value.number_value));
+    case Type::String:
+        return value.text.to_utf8();
+    case Type::BigInt:
+        return MUST(String::formatted("{}n", value.text.to_utf8()));
+    case Type::Object:
+        return MUST(String::formatted("{} {}", value.object_class, value.grip_fields.serialized()));
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void ConnectionFromUI::keyboard_console(u64 view_id, u64 request_id, String source)
+{
+    auto* view = find_view(view_id);
+    WebView::Application& app = Application::the();
+    if (!view || !Application::browser_options().vim_navigation || source.bytes().size() > 65536) {
+        async_view_page_dumps(view_id, request_id, {});
+        return;
+    }
+    // The upstream Firefox client uses this same single-result slot.
+    if (app.devtools_enabled() || view->on_received_js_console_result) {
+        async_view_page_dumps(view_id, request_id, "Console busy. Finish the previous request or disable remote DevTools."_string);
+        return;
+    }
+    auto timeout = Core::Timer::create_single_shot(AK::Duration::from_seconds(8), [this, view_id, request_id] {
+        if (auto* current = find_view(view_id)) {
+            current->on_received_js_console_result = nullptr;
+            async_view_page_dumps(view_id, request_id, {});
+        }
+    });
+    view->on_received_js_console_result = [this, view, view_id, request_id, timeout](WebView::DebuggerValue result) {
+        timeout->stop();
+        view->on_received_js_console_result = nullptr;
+        auto text = console_text(result);
+        if (text.bytes().size() > 65536)
+            text = MUST(String::formatted("{}…", String::from_utf8_with_replacement_character(text.bytes().slice(0, 65536))));
+        async_view_page_dumps(view_id, request_id, text);
+    };
+    timeout->start();
+    view->js_console_input(source);
 }
 
 void ConnectionFromUI::view_request_page_dumps(u64 view_id, u64 request_id, u8 section)
