@@ -84,6 +84,8 @@ struct DeferredTab {
 
 class Popover;
 class SiteSettingsPopover;
+class KeyboardInspector;
+
 class Tab final
     : public QWidget
     , public WebView::SettingsObserver {
@@ -207,6 +209,7 @@ private:
     void execute_keyboard_command(QString const&);
     void show_keyboard_prompt(QString const&);
     void show_url_recovery();
+    KeyboardInspector* m_keyboard_inspector { nullptr };
     QLineEdit* m_keyboard_prompt { nullptr };
     bool m_keyboard_reverse_search { false };
     QString m_keyboard_last_command;

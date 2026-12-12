@@ -154,6 +154,7 @@ endpoint HubServer
     dump_cookies() =|
     crash_compositor_process() =|
     launch_devtools_client() =|
+    keyboard_devtools(u64 view_id, bool enable, bool launch) =|
     reset_private_browsing_session() =|
     notify_compositor_gpu_presentation_unavailable() =|
     ui_info_changed(Hub::UIInfo info) =|
@@ -207,7 +208,7 @@ endpoint HubServer
     view_save_screenshot(u64 view_id, Gfx::ShareableBitmap bitmap) =|
     view_request_selected_text(u64 view_id, u64 request_id) =|
     view_request_close_preflight(u64 view_id, u64 request_id) =|
-    view_request_page_dumps(u64 view_id, u64 request_id) =|
+    view_request_page_dumps(u64 view_id, u64 request_id, u8 section) =|
     request_platform_features_description(u64 request_id) =|
     view_prepare_for_immediate_close(u64 view_id) =|
     view_prepare_for_close_without_prompting(u64 view_id, u64 close_id) =|

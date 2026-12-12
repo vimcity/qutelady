@@ -179,6 +179,11 @@ void KeyboardPalette::refresh()
             if (it.key().contains(input, Qt::CaseInsensitive))
                 add_row(it.key() + "    " + it.value(), it.key());
         }
+    } else if (verb == "devtools") {
+        for (auto const& name : KeyboardBindings::names()) {
+            if (name.startsWith(prefix) && matches(name.mid(prefix.size())))
+                add_row(name, name);
+        }
     } else if (verb == "theme") {
         for (auto preset : { "qute", "frappe", "native" }) {
             if (matches(preset))

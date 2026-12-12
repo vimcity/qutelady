@@ -169,7 +169,12 @@ static QMap<QString, QString> defaults()
             result.insert(QString::fromLatin1(definition.key), QString::fromLatin1(definition.name));
     for (int i = 1; i <= 9; ++i)
         result.insert(",t" + QString::number(i), "tab-move " + QString::number(i));
-    result.insert("wIw", "devtools");
+    result.insert("wIh", "devtools left");
+    result.insert("wIj", "devtools bottom");
+    result.insert("wIk", "devtools top");
+    result.insert("wIl", "devtools right");
+    result.insert("wIw", "devtools window");
+    result.insert("wIf", "devtools-focus");
     result.insert("gC", "tab-clone");
     result.insert("gJ", "tab-move +");
     result.insert("gK", "tab-move -");
@@ -251,6 +256,9 @@ QStringList KeyboardBindings::names()
     for (auto const& definition : commands)
         result.append(QString::fromLatin1(definition.name));
     result.append("run");
+    result.append("devtools-focus");
+    for (auto position : { "left", "right", "top", "bottom", "window", "close", "firefox", "enable", "disable" })
+        result.append("devtools " + QString::fromLatin1(position));
     result.append("theme qute");
     result.append("theme frappe");
     result.append("theme native");
@@ -284,6 +292,10 @@ std::optional<KeyboardCommand> KeyboardBindings::parse(QString const& input)
         if (text.startsWith(prefix))
             return KeyboardCommand { parse(QString::fromLatin1(name))->action, text.mid(prefix.size()).trimmed() };
     }
+    if (text == "devtools-focus")
+        return KeyboardCommand { KeyboardAction::DevTools, "focus" };
+    if (text.startsWith("devtools ") && names().contains(text))
+        return KeyboardCommand { KeyboardAction::DevTools, text.mid(9) };
     if (text == "theme qute" || text == "theme frappe" || text == "theme native")
         return KeyboardCommand { KeyboardAction::ReloadConfig, text.mid(6) };
     if (text == "run")

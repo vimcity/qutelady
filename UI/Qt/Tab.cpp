@@ -28,6 +28,7 @@
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/JavaScriptDialog.h>
+#include <UI/Qt/KeyboardInspector.h>
 #include <UI/Qt/KeyboardPalette.h>
 #include <UI/Qt/KeyboardTheme.h>
 #include <UI/Qt/KeyboardUserscript.h>
@@ -76,6 +77,8 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QSplitter>
+#include <QStandardPaths>
 #include <QTimeEdit>
 #include <QTimer>
 #include <QToolButton>
@@ -338,12 +341,33 @@ void Tab::execute_keyboard_command(QString const& text)
     case UndoWindow:
         Application::the().reopen_recently_closed_tab(m_window, {}, Application::ReopenClosedWindow::AlwaysNewWindow);
         break;
-    case DevTools:
-        if (Application::the().devtools_port().has_value())
-            HubConnection::the().async_launch_devtools_client();
-        else
-            m_keyboard_status->setText(tr("Enable DevTools from the Inspect menu first"));
+    case DevTools: {
+        auto const& target = command->argument;
+        if (target == "enable" || target == "disable" || target == "firefox") {
+#ifdef Q_OS_MACOS
+            if (target == "firefox" && !QFileInfo("/Applications/Firefox.app/Contents/MacOS/firefox").isExecutable() && QStandardPaths::findExecutable("firefox").isEmpty()) {
+                m_keyboard_status->setText(tr("Firefox is not installed. Use wi for the local inspector."));
+                break;
+            }
+#endif
+            HubConnection::the().async_keyboard_devtools(view().view_id(), target != "disable", target == "firefox");
+            break;
+        }
+        if (target == "focus" && (!m_keyboard_inspector || !m_keyboard_inspector->isVisible())) {
+            m_keyboard_status->setText(tr("Open the inspector with wi first"));
+            break;
+        }
+        if (!m_keyboard_inspector) {
+            if (target == "close")
+                break;
+            auto* splitter = findChild<QSplitter*>("keyboardPageSplit");
+            if (!splitter)
+                break;
+            m_keyboard_inspector = new KeyboardInspector(*this, *splitter);
+        }
+        m_keyboard_inspector->command(target);
         break;
+    }
     case BindKey:
     case SetOption:
     case SetTemporary: {
@@ -951,9 +975,16 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_hover_label->setAutoFillBackground(true);
 
     // The page takes the spare height. The status line and palette use only their requested height.
-    tab_layout->addWidget(m_view, 1);
-    if (Application::browser_options().vim_navigation)
+    if (Application::browser_options().vim_navigation) {
+        auto* splitter = new QSplitter(this);
+        splitter->setObjectName("keyboardPageSplit");
+        splitter->setChildrenCollapsible(false);
+        splitter->addWidget(m_view);
+        tab_layout->addWidget(splitter, 1);
         initialize_keyboard_controls(*tab_layout);
+    } else {
+        tab_layout->addWidget(m_view, 1);
+    }
 
     // NB: A page can block many requests in a burst while it loads, so the open popover catches up with them at most
     //     ten times a second rather than for each one.
@@ -1076,10 +1107,14 @@ void Tab::initialize(Optional<u64> hub_view_id)
     set_loading(view().is_loading());
 
     view().on_load_finish = [this](auto const&) {
+        if (m_keyboard_inspector)
+            m_keyboard_inspector->refresh();
         m_suppress_javascript_dialogs_until_navigation = false;
     };
 
     view().on_top_level_navigation_commit = [this] {
+        if (m_keyboard_inspector)
+            m_keyboard_inspector->navigation_started();
         view().reset_document_keyboard_mode();
         m_keyboard_last_command.clear();
         m_is_waiting_for_response = false;
@@ -2131,6 +2166,8 @@ void Tab::resizeEvent(QResizeEvent* event)
 void Tab::hideEvent(QHideEvent* event)
 {
     QWidget::hideEvent(event);
+    if (m_keyboard_inspector && m_keyboard_inspector->isWindow())
+        m_keyboard_inspector->close();
     if (!is_loaded())
         return;
 
@@ -2141,6 +2178,8 @@ void Tab::hideEvent(QHideEvent* event)
 void Tab::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
+    if (m_keyboard_inspector && !m_keyboard_inspector->isHidden())
+        m_keyboard_inspector->refresh();
     update_permission_prompts();
 }
 

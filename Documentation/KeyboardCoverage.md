@@ -2,12 +2,12 @@
 
 Compared with qutebrowser’s [default sheet](https://github.com/qutebrowser/qutebrowser/blob/a2a9c9dd88e659107c70f2fa9a9968ea4a9e643c/doc/img/cheatsheet-big.png) and [bindings.default](https://github.com/qutebrowser/qutebrowser/blob/a2a9c9dd88e659107c70f2fa9a9968ea4a9e643c/qutebrowser/config/configdata.yml). The local tree-tab fork adds 11 separate z commands outside this baseline.
 
-**159 of 189 normal-mode keys have handlers**, including Escape and partial equivalents. This measures mapping coverage. Only a subset has end-to-end tests. Type `:help` to search the live map after profile overrides. Use physical Control on macOS. Option shortcuts can depend on keyboard layout.
+**164 of 189 normal-mode keys have handlers**, including Escape and partial equivalents. This measures mapping coverage. Only a subset has end-to-end tests. Type `:help` to search the live map after profile overrides. Use physical Control on macOS. Option shortcuts can depend on keyboard layout.
 
 ## Remaining work
 
 - 24 site switches for scripts, images, plugins and cookies need actual engine policies. No global switch is substituted for a site rule.
-- Directional DevTools docking and focus, and printing, lack corresponding actions in this frontend.
+- Printing remains unavailable. The [native inspector](KeyboardBrowsing.md#developer-tools) shows searchable snapshots. Interactive remote debugging uses a separate Firefox client.
 - Other modes have separate maps. The palette supports readline editing, command history, result paging and deletion of history rows. Ctrl-Tab switches between bookmark and history groups. Ctrl-Return keeps the URL picker open and opens a selected URL in the background. Other rapid commands and most prompt-specific shortcuts remain incomplete. External field editing, full hint mode and general-purpose keyboard recording are incomplete.
 - Caret mode uses document selection. Press v to toggle selection, hjkl to move, w/b for words, gg/G for document boundaries, o to reverse and y or Return to copy. Escape exits. Marks disappear on navigation. Macros record up to 64 scroll, zoom, mute or tab strip actions per register. They ignore text, scripts and other commands.
 
@@ -130,13 +130,13 @@ Compared with qutebrowser’s [default sheet](https://github.com/qutebrowser/qut
 | <code>gU</code> | <code>navigate up -t</code> |  |
 | <code>&lt;Ctrl-A&gt;</code> | <code>navigate increment</code> | Last number in path only |
 | <code>&lt;Ctrl-X&gt;</code> | <code>navigate decrement</code> | Last number in path only |
-| <code>wi</code> | <code>devtools</code> | Requires DevTools already enabled |
-| <code>wIh</code> | **Missing** |  |
-| <code>wIj</code> | **Missing** |  |
-| <code>wIk</code> | **Missing** |  |
-| <code>wIl</code> | **Missing** |  |
-| <code>wIw</code> | <code>devtools</code> | Requires DevTools already enabled |
-| <code>wIf</code> | **Missing** |  |
+| <code>wi</code> | <code>devtools</code> | Native snapshot inspector |
+| <code>wIh</code> | <code>devtools left</code> | Native snapshot inspector |
+| <code>wIj</code> | <code>devtools bottom</code> | Native snapshot inspector |
+| <code>wIk</code> | <code>devtools top</code> | Native snapshot inspector |
+| <code>wIl</code> | <code>devtools right</code> | Native snapshot inspector |
+| <code>wIw</code> | <code>devtools window</code> | Native snapshot inspector |
+| <code>wIf</code> | <code>devtools-focus</code> | Native snapshot inspector |
 | <code>gd</code> | <code>download</code> | Ladybird download with save dialog |
 | <code>ad</code> | <code>download-cancel</code> | Newest active download in this privacy context |
 | <code>cd</code> | <code>download-clear</code> |  |

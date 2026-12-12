@@ -12,6 +12,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPlainTextEdit>
+#include <QSplitter>
 #include <QTemporaryDir>
 #include <QtCore/qtestsupport_core.h>
 #include <UI/Qt/Application.h>
@@ -173,6 +175,76 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     key(view, Qt::Key_G, "g");
     if (!scrolled("offset 0"))
         return Error::from_string_literal("gg failed to return to the top");
+    auto tools_key = [&](QWidget& target, QString const& suffix) {
+        key(target, Qt::Key_W, "w");
+        if (suffix.isEmpty()) {
+            key(target, Qt::Key_I, "i");
+            return;
+        }
+        key(target, Qt::Key_I, "I", Qt::ShiftModifier);
+        key(target, suffix.toUpper().front().unicode(), suffix);
+    };
+    auto* split = initial->findChild<QSplitter*>("keyboardPageSplit");
+    int page_width = view.width();
+    int page_height = view.height();
+    tools_key(view, {});
+    if (!split || !QTest::qWaitFor([&] { return split->count() == 2 && view.width() < page_width; }, 4000))
+        return Error::from_string_literal("wi did not open a right inspector");
+    auto* panel = initial->findChild<QWidget*>("keyboardInspector");
+    auto* snapshot = initial->findChild<QPlainTextEdit*>("inspectorText");
+    auto* search = initial->findChild<QLineEdit*>("inspectorSearch");
+    if (!panel || !snapshot || !search || !QTest::qWaitFor([&] {
+            return snapshot->hasFocus() && snapshot->toPlainText().contains("form.html");
+        },
+            5000))
+        return Error::from_string_literal("Native inspector missed DOM or keyboard focus");
+    if (app->devtools_port().has_value())
+        return Error::from_string_literal("Native inspection unexpectedly enabled remote debugging");
+    key(*snapshot, Qt::Key_Slash, "/");
+    if (!search->hasFocus())
+        return Error::from_string_literal("Inspector search did not take focus");
+    search->setText("form.html");
+    key(*search, Qt::Key_Return);
+    if (!snapshot->hasFocus() || snapshot->textCursor().selectedText() != "form.html")
+        return Error::from_string_literal("Inspector search failed");
+    for (int section = 2; section <= 6; ++section) {
+        key(*snapshot, Qt::Key_0 + section, QString::number(section));
+        if (!QTest::qWaitFor([&] { return !snapshot->toPlainText().isEmpty(); }, 4000)
+            || snapshot->toPlainText().startsWith("Snapshot unavailable") || snapshot->toPlainText() == "No entries")
+            return Error::from_string_literal("Inspector did not receive a renderer snapshot");
+        if (section == 2 && !snapshot->toPlainText().contains("4000"))
+            return Error::from_string_literal("Stylesheet inspector missed the fixture rule");
+    }
+    key(*snapshot, Qt::Key_1, "1");
+    key(*snapshot, Qt::Key_R, "r");
+    if (!QTest::qWaitFor([&] { return snapshot->toPlainText().contains("form.html"); }, 4000))
+        return Error::from_string_literal("Rapid inspector refresh lost the final section");
+    tools_key(*snapshot, "f");
+    if (!QTest::qWaitFor([&] { return view.hasFocus(); }, 3000))
+        return Error::from_string_literal("wIf failed to restore page focus");
+    tools_key(view, "f");
+    if (!QTest::qWaitFor([&] { return snapshot->hasFocus(); }, 3000))
+        return Error::from_string_literal("wIf failed to focus inspector");
+    for (auto direction : { QString("h"), QString("j"), QString("k"), QString("l") }) {
+        tools_key(*snapshot, direction);
+        auto index = direction == "h" || direction == "k" ? 0 : 1;
+        auto orientation = direction == "j" || direction == "k" ? Qt::Vertical : Qt::Horizontal;
+        if (!QTest::qWaitFor([&] {
+                return split->orientation() == orientation && split->indexOf(panel) == index && panel->isVisible() && snapshot->hasFocus();
+            },
+                3000))
+            return Error::from_string_literal("Inspector failed to redock");
+    }
+    tools_key(*snapshot, "w");
+    if (!QTest::qWaitFor([&] { return panel->isWindow() && panel->isVisible() && split->count() == 1 && view.width() == page_width; }, 3000))
+        return Error::from_string_literal("wIw did not detach the inspector");
+    tools_key(*snapshot, "j");
+    if (!QTest::qWaitFor([&] { return !panel->isWindow() && split->count() == 2 && view.height() < page_height; }, 3000))
+        return Error::from_string_literal("Detached inspector did not return to bottom");
+    tools_key(*snapshot, {});
+    if (!QTest::qWaitFor([&] { return !panel->isVisible() && view.hasFocus() && view.width() == page_width && view.height() == page_height; }, 3000))
+        return Error::from_string_literal("Inspector close did not restore focus and viewport");
+    outln("PASS six native inspector sections, search, refresh, four docks, detach, redock, focus and close without a debug server");
     auto* strip = window.findChild<QWidget*>("LadybirdTabStrip");
     if (!strip || !strip->isVisible())
         return Error::from_string_literal("Fixture started without a horizontal tab strip");
@@ -199,9 +271,25 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if (strip->isVisible() || !window.toolbar().isVisible())
         return Error::from_string_literal("Single-tab mode failed to retain the address toolbar");
     view.setFocus();
+    tools_key(view, "l");
+    if (!QTest::qWaitFor([&] { return snapshot->hasFocus() && snapshot->toPlainText().contains("form.html"); }, 4000))
+        return Error::from_string_literal("Inspector failed to reopen");
+    key(*snapshot, Qt::Key_Escape);
+    if (!view.hasFocus())
+        return Error::from_string_literal("Inspector Escape did not return to page");
     select_hint(view);
     if (!ready("Form"))
         return Error::from_string_literal("Hint did not follow link");
+    if (!QTest::qWaitFor([&] {
+            auto text = snapshot->toPlainText();
+            return text.contains("type=email") && !text.contains("form.html");
+        },
+            5000))
+        return Error::from_string_literal("Inspector retained stale DOM after navigation");
+    tools_key(view, {});
+    if (!QTest::qWaitFor([&] { return !panel->isVisible() && view.hasFocus(); }, 3000))
+        return Error::from_string_literal("Inspector did not close from page");
+    outln("PASS inspector DOM refresh across navigation");
     key(view, Qt::Key_G, "g");
     key(view, Qt::Key_I, "i");
     if (!QTest::qWaitFor([&] { return view.input_method_state().is_enabled; }, 5000))
@@ -221,6 +309,10 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     key(view, Qt::Key_X, "x");
     if (!ready("Password 1"))
         return Error::from_string_literal("Command key did not reach password field");
+    for (auto letter : QString("probehidden"))
+        key(view, letter.toUpper().unicode(), QString(letter));
+    if (!ready("Password 12"))
+        return Error::from_string_literal("Password fixture could not receive dummy marker");
     key(view, Qt::Key_Escape);
     if (!QTest::qWaitFor([&] { return !view.input_method_state().is_enabled; }, 5000))
         return Error::from_string_literal("Escape did not leave password field");
@@ -307,6 +399,28 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if (Ladybird::Theme::keyboard_theme().preset != "qute")
         return Error::from_string_literal("Qute preset was not applied");
     if (Ladybird::Theme::keyboard_theme().active()) {
+        command("devtools right");
+        if (!QTest::qWaitFor([&] { return snapshot->hasFocus() && snapshot->toPlainText().contains("type=email"); }, 4000))
+            return Error::from_string_literal("DevTools palette command did not target this tab");
+        if (!snapshot->toPlainText().contains("type=password [redacted]"))
+            return Error::from_string_literal("Password control was not redacted");
+        for (int section = 1; section <= 6; ++section) {
+            key(*snapshot, Qt::Key_0 + section, QString::number(section));
+            if (!QTest::qWaitFor([&] { return !snapshot->toPlainText().isEmpty(); }, 4000)
+                || snapshot->toPlainText().contains("xprobehidden"))
+                return Error::from_string_literal("Inspector exposed a dummy password or timed out");
+        }
+        key(*snapshot, Qt::Key_1, "1");
+        if (!QTest::qWaitFor([&] { return snapshot->toPlainText().contains("type=password [redacted]"); }, 4000))
+            return Error::from_string_literal("Could not restore redacted DOM");
+        outln("PASS dummy password absent from all six inspector views");
+        if (auto path = qEnvironmentVariable("KEYBOARD_INSPECTOR_PREVIEW"); !path.isEmpty()) {
+            if (!panel->grab().save(path))
+                return Error::from_string_literal("Could not save inspector preview");
+        }
+        key(*snapshot, Qt::Key_Q, "q");
+        if (!view.hasFocus() || panel->isVisible())
+            return Error::from_string_literal("q failed to close inspector");
         if (Ladybird::Theme::chrome().strip != QColor("#221e35") || !status->styleSheet().contains("#16141f") || rows->font().pixelSize() != 18)
             return Error::from_string_literal("Qute chrome, normal status or palette font is wrong");
         key(first->view(), Qt::Key_I, "i");

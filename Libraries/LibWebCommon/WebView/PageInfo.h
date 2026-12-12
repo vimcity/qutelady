@@ -12,6 +12,8 @@ namespace WebView {
 
 enum class PageInfoType {
     Text = 1 << 0,
+    DOMTree = 1 << 1,
+    StyleSheets = 1 << 3,
     LayoutTree = 1 << 2,
     GCGraph = 1 << 4,
     StackingContextTree = 1 << 5,

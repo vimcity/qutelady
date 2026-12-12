@@ -2896,6 +2896,18 @@ void ConnectionFromClient::request_internal_page_info(Web::PageId page_id, WebVi
 
     StringBuilder builder;
 
+    if (has_flag(type, WebView::PageInfoType::DOMTree)) {
+        if (auto doc = page->page().local_traversable()->active_document())
+            Web::dump_tree(builder, *doc);
+    }
+
+    if (has_flag(type, WebView::PageInfoType::StyleSheets)) {
+        if (auto doc = page->page().local_traversable()->active_document()) {
+            for (auto& sheet : doc->style_scope().style_sheets())
+                Web::dump_sheet(builder, sheet);
+        }
+    }
+
     if (has_flag(type, WebView::PageInfoType::Text)) {
         append_page_text(page->page(), builder);
     }
@@ -2963,7 +2975,7 @@ void ConnectionFromClient::request_internal_page_info(Web::PageId page_id, WebVi
                     builder.append("\""sv);
                 }
 
-                if (!node->details->value.is_empty()) {
+                if (!node->is_password && !node->details->value.is_empty()) {
                     builder.append(" value=\""sv);
                     builder.append(node->details->value.bytes_as_string_view());
                     builder.append("\""sv);

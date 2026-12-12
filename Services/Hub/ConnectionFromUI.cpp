@@ -560,15 +560,40 @@ void ConnectionFromUI::view_request_close_preflight(u64 view_id, u64 request_id)
     });
 }
 
-void ConnectionFromUI::view_request_page_dumps(u64 view_id, u64 request_id)
+void ConnectionFromUI::view_request_page_dumps(u64 view_id, u64 request_id, u8 section)
 {
     auto* view = find_view(view_id);
     if (!view) {
         async_view_page_dumps(view_id, request_id, {});
         return;
     }
-    auto promise = WebView::WebCompatReport::request_page_dumps(*view);
-    promise->when_resolved([this, view_id, request_id](String& dumps) {
+    using Info = WebView::PageInfoType;
+    // Never let an inspector request select arbitrary internal data (e.g. a GC graph).
+    Optional<Info> info;
+    switch (static_cast<Info>(section)) {
+    case Info::DOMTree:
+    case Info::StyleSheets:
+    case Info::LayoutTree:
+    case Info::StackingContextTree:
+    case Info::DisplayList:
+    case Info::AccessibilityTree:
+        info = static_cast<Info>(section);
+        break;
+    default:
+        if (section != 0) {
+            async_view_page_dumps(view_id, request_id, {});
+            return;
+        }
+        break;
+    }
+    auto promise = info.has_value() ? view->request_internal_page_info(*info) : WebView::WebCompatReport::request_page_dumps(*view);
+    promise->when_resolved([this, view_id, request_id, section](String& dumps) {
+        constexpr size_t snapshot_limit = 1024 * 1024;
+        if (section && dumps.bytes().size() > snapshot_limit) {
+            auto clipped = String::from_utf8_with_replacement_character(dumps.bytes().slice(0, snapshot_limit));
+            async_view_page_dumps(view_id, request_id, MUST(String::formatted("{}\n… snapshot truncated at 1 MiB", clipped)));
+            return;
+        }
         async_view_page_dumps(view_id, request_id, dumps);
     });
     promise->when_rejected([this, view_id, request_id](Error const&) {
@@ -849,6 +874,32 @@ void ConnectionFromUI::dump_cookies()
 void ConnectionFromUI::crash_compositor_process()
 {
     Application::the().crash_compositor_process();
+}
+
+void ConnectionFromUI::keyboard_devtools(u64 view_id, bool enable, bool launch)
+{
+    WebView::Application& app = Application::the();
+    if (!Application::browser_options().vim_navigation)
+        return;
+    if (launch) {
+        auto active = app.active_web_view();
+        if (!active.has_value() || active->view_id() != view_id)
+            return;
+    }
+    auto was_enabled = app.devtools_enabled();
+    if (enable != was_enabled) {
+        if (auto result = app.toggle_devtools_enabled(); result.is_error()) {
+            app.display_error_dialog(MUST(String::formatted("Unable to change DevTools state: {}", result.error())));
+            return;
+        }
+    }
+    if (enable && launch) {
+        if (auto result = app.launch_devtools_client(); result.is_error()) {
+            if (!was_enabled)
+                (void)app.toggle_devtools_enabled();
+            app.display_error_dialog(MUST(String::formatted("Unable to launch DevTools: {}", result.error())));
+        }
+    }
 }
 
 void ConnectionFromUI::launch_devtools_client()

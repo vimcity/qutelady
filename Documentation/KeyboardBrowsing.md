@@ -72,6 +72,27 @@ Run these from the keyboard checkout with Go Task installed. Double-click `Build
 
 Quit Ladybird Keyboard before replacing it, then launch it again to use the new binary. To install in your own Applications folder, run `KEYBOARD_APP="$HOME/Applications/Ladybird Keyboard.app" task install`. Pass the same variable to `task run` to launch from there.
 
+## Developer tools
+
+Press `wi` in normal mode to toggle the active tab’s inspector. It opens on the right initially. Drag the divider to resize. These controls also work with the snapshot text focused. The capital I is Shift-I.
+
+| Keys | Palette command | Action |
+| --- | --- | --- |
+| `wi` | `:devtools` | Toggle the local inspector |
+| `wIh`, `wIl` | `:devtools left`, `:devtools right` | Dock beside the page |
+| `wIj`, `wIk` | `:devtools bottom`, `:devtools top` | Dock below or above the page |
+| `wIw` | `:devtools window` | Detach into a separate window |
+| `wIf` | `:devtools-focus` | Switch focus between the snapshot and page |
+| `q` in snapshot | `:devtools close` | Close the local inspector |
+
+Use 1–6 for the DOM, stylesheets, layout, accessibility, stacking contexts and display list. The inspector reads the current document from Ladybird, refreshes after navigation and limits displayed snapshots to 1 MiB. Press `r` for changes made after load. Press `/` to search, Enter to select a result, `n` or `N` to continue, `j` or `k` to scroll, and Escape to return to the page. From search, Escape returns to the snapshot first. A detached inspector closes when its tab is hidden. Treat snapshots as private page data.
+
+### Firefox client
+
+The local inspector is read-only. It opens no debugging port. For Ladybird’s separate Firefox DevTools client, install Firefox and run `:devtools firefox` on the desired tab. The client uses Ladybird’s dedicated Firefox profile. The available panels depend on Ladybird’s protocol support. `:devtools enable` starts just the server. `:devtools disable` shuts it down. Closing the snapshot inspector leaves the server alone.
+
+Ladybird’s debugging server accepts unauthenticated connections on localhost. Other local processes can interact with browser tabs while it is enabled. Keep it off outside of debugging sessions.
+
 ## Customize the interface
 
 Run `:theme qute` for the purple tab strip and blue selected tab from the personal qutebrowser setup, `:theme frappe` for Catppuccin Frappé or `:theme native` to return to Ladybird's own appearance. These commands change the current profile immediately and save the preset. A profile without a theme file starts with native styling. The compact tab height stays fixed. Private windows retain their distinct toolbar and tabs. System high contrast takes precedence.

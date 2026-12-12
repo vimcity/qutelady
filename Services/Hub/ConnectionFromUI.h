@@ -83,6 +83,7 @@ private:
     virtual void dump_cookies() override;
     virtual void crash_compositor_process() override;
     virtual void launch_devtools_client() override;
+    virtual void keyboard_devtools(u64 view_id, bool enable, bool launch) override;
     virtual void reset_private_browsing_session() override;
     virtual void notify_compositor_gpu_presentation_unavailable() override;
     virtual void ui_info_changed(Hub::UIInfo info) override;
@@ -120,7 +121,7 @@ private:
     virtual void view_save_screenshot(u64 view_id, Gfx::ShareableBitmap bitmap) override;
     virtual void view_request_selected_text(u64 view_id, u64 request_id) override;
     virtual void view_request_close_preflight(u64 view_id, u64 request_id) override;
-    virtual void view_request_page_dumps(u64 view_id, u64 request_id) override;
+    virtual void view_request_page_dumps(u64 view_id, u64 request_id, u8 section) override;
     virtual void request_platform_features_description(u64 request_id) override;
     virtual void view_prepare_for_immediate_close(u64 view_id) override;
     virtual void view_prepare_for_close_without_prompting(u64 view_id, u64 close_id) override;

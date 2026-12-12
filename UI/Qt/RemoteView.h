@@ -65,7 +65,7 @@ public:
     Optional<i32> history_step_at_delta(int delta) const;
 
     WebView::WebCompatReport::Page describe_page() const;
-    NonnullRefPtr<Core::Promise<String>> request_page_dumps();
+    NonnullRefPtr<Core::Promise<String>> request_page_dumps(u8 section = 0);
     void did_start_navigation_load(URL::URL const&);
     void did_finish_navigation_load(URL::URL const&);
 
