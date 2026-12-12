@@ -1145,12 +1145,12 @@ void WebContentPage::did_click_link(Web::HTML::PreparedNavigationDescriptor navi
     }
 }
 
-void WebContentPage::select_vim_link_hint(String const& script, VimHintAction action)
+void WebContentPage::select_vim_link_hint(String const& script, VimHintAction action, Function<void(URL::URL const&)> target)
 {
     if (!has_traversable() || !displays_tab())
         return;
     auto request_id = m_next_vim_hint_request++;
-    m_pending_vim_hint_request = PendingVimHint { request_id, traversable().active_document().id(), action };
+    m_pending_vim_hint_request = PendingVimHint { request_id, traversable().active_document().id(), action, move(target) };
     async_run_javascript(script, request_id);
 }
 
@@ -1174,6 +1174,13 @@ void WebContentPage::did_select_vim_link_hint(u64 request_id, Optional<Web::HTML
     if (!verified_navigation.has_value())
         return;
     switch (request.action) {
+    case VimHintAction::NewWindow:
+        view().open_navigation_in_new_window(verified_navigation.release_value(), view().is_private());
+        break;
+    case VimHintAction::LinkTarget:
+        if (request.target && (scheme != "file"sv || view().url().scheme() == "file"sv))
+            request.target(verified_navigation->url);
+        break;
     case VimHintAction::CurrentTab:
         view().load(verified_navigation.release_value());
         break;

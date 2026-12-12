@@ -157,6 +157,10 @@ public:
     Function<void(bool)> on_keyboard_insert_mode_changed;
     void start_keyboard_hints(KeyboardAction);
     void enter_keyboard_insert_mode();
+    void enter_keyboard_passthrough();
+    void start_keyboard_mode(KeyboardAction);
+    void reset_document_keyboard_mode();
+    Function<void(QString const&)> on_keyboard_status;
     void reset_vim_prefix();
     void set_vim_editing_popup(QWidget*);
     void cancel_vim_link_hints();
@@ -341,6 +345,14 @@ private:
     char m_vim_hint_prefix { 0 };
     bool m_vim_field_focus_pending { false };
     bool m_vim_leaving_editor { false };
+    bool handle_keyboard_caret(QKeyEvent const&);
+    bool m_keyboard_caret { false };
+    bool m_keyboard_selecting { false };
+    char m_keyboard_register_action { 0 };
+    QChar m_keyboard_recording;
+    QMap<QChar, QStringList> m_keyboard_macros;
+    bool m_keyboard_passthrough { false };
+    int m_keyboard_count { 0 };
     bool m_vim_insert_mode { false };
     bool m_keyboard_insert_displayed { false };
     QPointer<QWidget> m_vim_editing_popup;

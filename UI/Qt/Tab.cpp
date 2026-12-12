@@ -72,13 +72,14 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
-#include <QPushButton>
 #include <QProcess>
+#include <QPushButton>
 #include <QResizeEvent>
 #include <QTimeEdit>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <UI/Qt/RemoteDownloads.h>
 
 namespace Ladybird {
 
@@ -223,6 +224,22 @@ void Tab::initialize_keyboard_controls(QBoxLayout& layout)
     m_keyboard_status->setText(error.isEmpty() ? tr("NORMAL") : error);
     layout.addWidget(m_keyboard_status);
     m_keyboard_prompt = new KeyboardPalette(*this, layout, [this](QString const& command) { execute_keyboard_command(command); });
+    m_view->on_keyboard_status = [this](QString const& message) { m_keyboard_status->setText(message); };
+    m_view->on_keyboard_target = [this](u8 action, URL::URL const& target) {
+        if (!view().hasFocus() || !view().isActiveWindow())
+            return;
+        auto link = QUrl(qstring_from_ak_string(target.serialize())).adjusted(QUrl::RemoveUserInfo);
+        auto address = QString::fromUtf8(link.toEncoded());
+        if (action == 'Y') {
+            QApplication::clipboard()->setText(address);
+            m_keyboard_status->setText(tr("Copied link"));
+        } else if (action == 'D') {
+            if (link.scheme() == "https" || link.scheme() == "http")
+                view().download_url(target, RemoteView::PromptForPath::Yes);
+        } else if (action == 'O' || action == 'Q') {
+            show_keyboard_prompt((action == 'Q' ? "open -t " : "open ") + address);
+        }
+    };
     m_view->on_vim_browser_command = [this](QString const& command) { execute_keyboard_command(command); };
     m_view->on_keyboard_insert_mode_changed = [this](bool insert) {
         auto const& error = Application::the().keyboard_config_error();
@@ -287,13 +304,195 @@ void Tab::show_url_recovery()
 
 void Tab::execute_keyboard_command(QString const& text)
 {
+    if (text == "clear-search") {
+        if (m_find_in_page && m_find_in_page->isVisible()) {
+            view().find_in_page_end();
+            m_find_in_page->hide();
+        }
+        if (m_window->isFullScreen() && !m_window->fullscreen_mode().is_api_fullscreen())
+            m_window->exit_fullscreen();
+        return;
+    }
     auto command = KeyboardBindings::parse(Application::the().keyboard_bindings().expand_alias(text.trimmed()));
     if (!command) {
         m_keyboard_status->setText(tr("Unknown command: %1").arg(text));
         return;
     }
     using enum KeyboardAction;
+    if (command->action == Repeat) {
+        if (!m_keyboard_last_command.isEmpty())
+            execute_keyboard_command(QString(m_keyboard_last_command));
+        return;
+    }
+    if (command->action != Prompt && command->action != Help && command->action != NoOp)
+        m_keyboard_last_command = Application::the().keyboard_bindings().expand_alias(text.trimmed());
     switch (command->action) {
+    case Repeat:
+    case NoOp:
+        break;
+    case UndoWindow:
+        Application::the().reopen_recently_closed_tab(m_window, {}, Application::ReopenClosedWindow::AlwaysNewWindow);
+        break;
+    case DevTools:
+        if (Application::the().devtools_port().has_value())
+            HubConnection::the().async_launch_devtools_client();
+        else
+            m_keyboard_status->setText(tr("Enable DevTools from the Inspect menu first"));
+        break;
+    case BindKey:
+    case SetOption:
+    case SetTemporary: {
+        if (command->argument.isEmpty()) {
+            show_keyboard_prompt(command->action == BindKey ? "bind " : command->action == SetTemporary ? "set -t "
+                                                                                                        : "set ");
+            break;
+        }
+        auto key = command->argument.section(' ', 0, 0);
+        auto value = command->argument.section(' ', 1).trimmed();
+        auto& app = Application::the();
+        auto& bindings = app.keyboard_bindings();
+        if (command->action != BindKey) {
+            if (key != "tabs.show" || (value != "always" && value != "multiple" && value != "never")) {
+                m_keyboard_status->setText(tr("Use set tabs.show always, multiple or never"));
+                break;
+            }
+        } else if (value.isEmpty()) {
+            bool prefix = false;
+            auto current = bindings.match(key, prefix);
+            m_keyboard_status->setText(current.isEmpty() ? tr("No binding for %1").arg(key) : key + " → " + current);
+            break;
+        }
+        if (command->action != SetTemporary) {
+            auto error = bindings.save_change(app.keyboard_config_path(), command->action == BindKey ? key : QString {}, value);
+            if (!error.isEmpty()) {
+                m_keyboard_status->setText(error);
+                break;
+            }
+        }
+        if (command->action != BindKey)
+            m_window->tab_widget().set_keyboard_tabs(value);
+        m_keyboard_status->setText(key + " → " + value);
+        break;
+    }
+    case Follow:
+    case FollowTab:
+        view().update_vim_link_hints(command->action == Follow ? 'n' : 'm');
+        break;
+    case Caret:
+    case CaretLine:
+    case MarkSet:
+    case MarkJump:
+    case Record:
+    case Play:
+        view().start_keyboard_mode(command->action);
+        break;
+    case Pass:
+        view().enter_keyboard_passthrough();
+        m_keyboard_status->setText(tr("PASSTHROUGH · Shift-Escape to leave"));
+        break;
+    case NewTab:
+        m_window->open_new_tab();
+        break;
+    case PrivateWindow:
+    case NewWindow:
+        Application::the().open_new_window(command->action == PrivateWindow ? WebView::IsPrivate::Yes : m_window->is_private());
+        break;
+    case Home:
+        navigate(Application::settings().new_tab_page_url());
+        break;
+    case Stop:
+        view().stop_loading();
+        break;
+    case Fullscreen:
+        if (m_window->isFullScreen())
+            m_window->exit_fullscreen();
+        else
+            m_window->enter_fullscreen();
+        break;
+    case Only:
+        for (int i = m_window->tab_count() - 1; i >= 0; --i) {
+            if (i != tab_index() && !m_window->tab_at(i)->is_pinned())
+                m_window->request_to_close_tab(i);
+        }
+        break;
+    case Detach:
+        if (m_window->tab_count() > 1)
+            m_window->detach_tab_to_new_window(tab_index(), m_window->mapToGlobal(QPoint(24, 24)));
+        break;
+    case CloseOpposite:
+        if (tab_index() > 0)
+            m_window->activate_tab(tab_index() - 1);
+        m_window->request_to_close_tab(tab_index());
+        break;
+    case Download:
+        view().download_url(url(), RemoteView::PromptForPath::Yes);
+        break;
+    case DownloadCancel: {
+        Optional<u64> newest;
+        for (auto const& item : RemoteDownloads::the().downloads_of_session(m_window->is_private())) {
+            if (WebView::FileDownloader::status_is_active(item.status) && (!newest.has_value() || item.id > *newest))
+                newest = item.id;
+        }
+        if (newest.has_value())
+            RemoteDownloads::the().cancel_download(*newest);
+        else
+            m_keyboard_status->setText(tr("No active downloads"));
+        break;
+    }
+    case DownloadClear:
+        RemoteDownloads::the().prune_inactive_downloads(m_window->is_private());
+        break;
+    case PageDown:
+    case PageUp:
+    case HalfDown:
+    case HalfUp:
+    case Percent:
+        view().scroll_for_vim_navigation(command->action == PageDown ? 'f' : command->action == PageUp ? 'b'
+                : command->action == HalfDown                                                          ? 'd'
+                : command->action == HalfUp                                                            ? 'u'
+                                                                                                       : '%',
+            command->count);
+        break;
+    case BackTab:
+    case ForwardTab:
+        m_window->open_history_entry_in_new_tab(*this, command->action == BackTab ? -command->count : command->count, Web::HTML::ActivateTab::Yes);
+        break;
+    case BackWindow:
+    case ForwardWindow: {
+        auto items = view().session_history_traversal_items(command->action == BackWindow ? -1 : 1);
+        if (items.size() >= static_cast<size_t>(command->count))
+            view().open_url_in_new_window(items[command->count - 1].url, m_window->is_private());
+        break;
+    }
+    case Increment:
+    case Decrement: {
+        auto result = KeyboardBindings::numbered_url(QUrl(qstring_from_ak_string(url().serialize())), command->action == Increment ? command->count : -command->count);
+        if (result.isEmpty())
+            m_keyboard_status->setText(tr("No suitable number in the URL path"));
+        else
+            execute_keyboard_command("open " + QString::fromUtf8(result.toEncoded()));
+        break;
+    }
+    case NavigatePrev:
+    case NavigateNext:
+    case NavigatePrevTab:
+    case NavigateNextTab:
+        view().update_vim_link_hints(command->action == NavigatePrev ? '[' : command->action == NavigateNext ? ']'
+                : command->action == NavigatePrevTab                                                         ? '{'
+                                                                                                             : '}');
+        break;
+    case HintHover:
+    case HintInput:
+    case FirstInput:
+    case HintImage:
+    case HintImageTab:
+    case HintWindow:
+    case HintYank:
+    case HintOpen:
+    case HintOpenTab:
+    case HintDownload:
+    case HintRapid:
+    case HintRapidWindow:
     case Hint:
     case HintTab:
     case HintBackground:
@@ -321,10 +520,10 @@ void Tab::execute_keyboard_command(QString const& text)
         view().scroll_for_vim_navigation('G');
         break;
     case Back:
-        view().traverse_the_history_by_delta(-1);
+        view().traverse_the_history_by_delta(-command->count);
         break;
     case Forward:
-        view().traverse_the_history_by_delta(1);
+        view().traverse_the_history_by_delta(command->count);
         break;
     case Reload:
         view().reload();
@@ -336,10 +535,10 @@ void Tab::execute_keyboard_command(QString const& text)
         view().toggle_page_mute_state();
         break;
     case NextTab:
-        m_window->open_next_tab();
+        m_window->activate_tab((tab_index() + command->count) % m_window->tab_count());
         break;
     case PreviousTab:
-        m_window->open_previous_tab();
+        m_window->activate_tab((tab_index() + m_window->tab_count() - command->count % m_window->tab_count()) % m_window->tab_count());
         break;
     case LastTab:
         m_window->activate_last_tab();
@@ -351,18 +550,44 @@ void Tab::execute_keyboard_command(QString const& text)
         Application::the().reopen_recently_closed_tab(m_window);
         break;
     case Find:
+    case FindReverse:
+        m_keyboard_reverse_search = command->action == FindReverse;
+        ensure_find_in_page().setProperty("keyboardReverse", m_keyboard_reverse_search);
         show_find_in_page();
         break;
     case FindNext:
-        find_next();
-        break;
     case FindPrevious:
-        find_previous();
+        if ((command->action == FindPrevious) != m_keyboard_reverse_search)
+            view().find_in_page_previous_match();
+        else
+            view().find_in_page_next_match();
         break;
     case Help:
+        show_keyboard_prompt("help ");
+        break;
     case Prompt:
         show_keyboard_prompt({});
         break;
+    case Paste:
+    case PasteTab:
+    case PasteWindow: {
+        auto link = QUrl(QApplication::clipboard()->text().trimmed(), QUrl::StrictMode);
+        if (!link.isValid() || link.host().isEmpty() || (link.scheme() != "http" && link.scheme() != "https") || !link.userInfo().isEmpty()) {
+            m_keyboard_status->setText(tr("Copy a single HTTP(S) URL without credentials first"));
+            break;
+        }
+        auto target = ak_url_from_qurl(link);
+        if (!target.has_value())
+            break;
+        if (command->action == PasteWindow)
+            view().open_url_in_new_window(*target, m_window->is_private());
+        else if (command->action == PasteTab)
+            m_window->new_tab_from_url(*target, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
+        else
+            navigate(*target);
+        break;
+    }
+    case OpenWindow:
     case Open:
     case OpenBackground:
     case OpenTab: {
@@ -380,7 +605,9 @@ void Tab::execute_keyboard_command(QString const& text)
             m_keyboard_status->setText(tr("Enter a URL or a local file path"));
             break;
         }
-        if (command->action == OpenBackground)
+        if (command->action == OpenWindow)
+            view().open_url_in_new_window(*destination, m_window->is_private());
+        else if (command->action == OpenBackground)
             m_window->create_deferred_tab(*destination, BrowserWindow::TabLocation::after_current_tab());
         else if (command->action == OpenTab)
             m_window->new_tab_from_url(*destination, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
@@ -388,10 +615,15 @@ void Tab::execute_keyboard_command(QString const& text)
             navigate(*destination);
         break;
     }
+    case EditBackground:
+    case EditWindow:
     case EditUrl:
     case EditUrlTab: {
         auto address = QUrl(qstring_from_ak_string(url().serialize())).adjusted(QUrl::RemoveUserInfo).toEncoded();
-        show_keyboard_prompt((command->action == EditUrlTab ? "open -t " : "open ") + QString::fromUtf8(address));
+        show_keyboard_prompt((command->action == EditBackground ? "open -b " : command->action == EditWindow ? "open -w "
+                                     : command->action == EditUrlTab                                         ? "open -t "
+                                                                                                             : "open ")
+            + QString::fromUtf8(address));
         break;
     }
     case ParentUrl:
@@ -405,10 +637,12 @@ void Tab::execute_keyboard_command(QString const& text)
         break;
     }
     case ZoomIn:
-        view().zoom_in();
+        for (int i = 0; i < qMin(command->count, 32); ++i)
+            view().zoom_in();
         break;
     case ZoomOut:
-        view().zoom_out();
+        for (int i = 0; i < qMin(command->count, 32); ++i)
+            view().zoom_out();
         break;
     case ZoomReset:
         view().reset_zoom();
@@ -467,6 +701,10 @@ void Tab::execute_keyboard_command(QString const& text)
     case TabMove: {
         auto const& position = command->argument;
         int index = tab_index();
+        if (position.isEmpty()) {
+            show_keyboard_prompt("tab-move ");
+            break;
+        }
         if (position == "start")
             index = 0;
         else if (position == "end")
@@ -497,8 +735,34 @@ void Tab::execute_keyboard_command(QString const& text)
             m_window->pin_tab(*this);
         break;
     case Yank:
-        QApplication::clipboard()->setText(qstring_from_ak_string(url().serialize()));
-        m_keyboard_status->setText(tr("Copied page URL"));
+    case YankTitle:
+    case YankDomain:
+    case YankPretty:
+    case YankMarkdown: {
+        auto page = QUrl(qstring_from_ak_string(url().serialize())).adjusted(QUrl::RemoveUserInfo);
+        auto value = QString::fromUtf8(page.toEncoded());
+        if (command->action == YankTitle)
+            value = title();
+        else if (command->action == YankDomain)
+            value = page.host();
+        else if (command->action == YankPretty)
+            value = page.toDisplayString();
+        else if (command->action == YankMarkdown)
+            value = "[" + title() + "](" + value + ")";
+        if (!value.isEmpty()) {
+            QApplication::clipboard()->setText(value);
+            m_keyboard_status->setText(tr("Copied"));
+        }
+        break;
+    }
+    case BookmarkAdd:
+        show_bookmark_popover();
+        break;
+    case BookmarkLoad:
+    case BookmarkTab:
+    case BookmarkWindow:
+        show_keyboard_prompt(command->action == BookmarkWindow ? "bookmark-load -w " : command->action == BookmarkTab ? "bookmark-load -t "
+                                                                                                                      : "bookmark-load ");
         break;
     case History:
         navigate(URL::about_history());
@@ -512,17 +776,21 @@ void Tab::execute_keyboard_command(QString const& text)
     case Settings:
         navigate(URL::about_settings());
         break;
+    case QuickmarkWindow:
     case Quickmark:
     case QuickmarkTab: {
         if (command->argument.isEmpty()) {
-            show_keyboard_prompt(command->action == QuickmarkTab ? "quickmark-load -t " : "quickmark-load ");
+            show_keyboard_prompt(command->action == QuickmarkWindow ? "quickmark-load -w " : command->action == QuickmarkTab ? "quickmark-load -t "
+                                                                                                                             : "quickmark-load ");
             break;
         }
         auto target = KeyboardPalette::quickmarks().value(command->argument);
         if (target.isEmpty())
             m_keyboard_status->setText(tr("Unknown quickmark: %1").arg(command->argument));
         else
-            execute_keyboard_command((command->action == QuickmarkTab ? "open -t " : "open ") + target);
+            execute_keyboard_command((command->action == QuickmarkWindow ? "open -w " : command->action == QuickmarkTab ? "open -t "
+                                                                                                                        : "open ")
+                + target);
         break;
     }
     case QuickmarkAdd: {
@@ -789,6 +1057,8 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
 
     view().on_top_level_navigation_commit = [this] {
+        view().reset_document_keyboard_mode();
+        m_keyboard_last_command.clear();
         m_is_waiting_for_response = false;
         m_suppress_javascript_dialogs_until_navigation = false;
         m_javascript_dialogs_shown_by_document = 0;

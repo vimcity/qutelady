@@ -100,8 +100,10 @@ public:
         CurrentTab,
         NewTab,
         BackgroundTab,
+        NewWindow,
+        LinkTarget,
     };
-    void select_vim_link_hint(String const&, VimHintAction);
+    void select_vim_link_hint(String const&, VimHintAction, Function<void(URL::URL const&)> = {});
     String dump_process_tree() const;
     Optional<CanonicalNavigable&> hosted_navigable(Web::HTML::CrossProcessId) const;
     bool hosts_active_document_of(CanonicalNavigable const&) const;
@@ -250,6 +252,7 @@ private:
         u64 request_id;
         Web::HTML::CrossProcessId document_id;
         VimHintAction action;
+        Function<void(URL::URL const&)> target;
     };
     Optional<PendingVimHint> m_pending_vim_hint_request;
     void relay_finished_input_event(WebContentPage const& reporting_page, u64 event_id, Web::EventResult);

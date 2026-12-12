@@ -2,25 +2,34 @@
 
 Open the packaged `Build/Ladybird Keyboard.app` in Finder. Finder identifies the app as **Ladybird Keyboard**. A normal launch uses a separate profile under `LadybirdKeyboard/Profiles`. For a disposable session, launch the executable in `Contents/MacOS` with `--temporary-profile`. Passing `--no-keyboard-navigation` turns off the keyboard layer for that run.
 
+Type `:help` and press Enter to search your active shortcuts by key or action. [See the full comparison](KeyboardCoverage.md) for differences from qutebrowser. Use physical Control on macOS. Numeric counts include `3j`, `50G`, `2J`, `3T`, and `2gm`.
+
 | Keys in a page | Action |
 | --- | --- |
 | `;b`, then a two-letter label | Open a link in a background tab and keep reading this page |
 | `f`, then a two-letter label | Follow a link, focus a field or activate a control |
 | `F`, then a label | Open the link in a new tab |
 | `i`, Escape | Enter insert mode or return to normal mode. Focusing an editable field also enters insert mode. The bottom status line shows the mode. |
-| `j`, `k`, `d`, `u` | Scroll a step or twenty steps |
+| `j`, `k`, Ctrl-D/U, Ctrl-F/B | Scroll by a step, half a viewport or a whole viewport |
 | `gg`, `G` | Scroll to the top or bottom |
 | `H`, `L` | Go back or forward |
 | `J`, `K`, Control-Tab | Next, previous or last-focused tab |
-| `x`, `X` | Close a tab or undo a close |
+| `d`, `u`, `U` | Close, undo, undo in a new window |
 | `:` | Show the command palette and active shortcuts. Type to filter |
 | `o`, `O` | Search bookmarks and history, or enter a destination in this tab or a new one |
-| `Shift-T`, `b` | Find an open tab by number, title or URL in this window |
-| `,m`, `,M` | Find a named quickmark and open it here or in a new tab |
+| `Shift-T`, `gt` | Find an open tab by number, title or URL in this window |
+| `b`, `B` or `,m`, `,M` | Find a named quickmark and open it here or in a new tab |
 | `,t1` … `,t9`, `,ts`, `,te`, `,tk`, `,tl` | Move the tab to a numbered position, start, end, left or right |
 | `yy` | Copy the current page URL |
 | `,B` | Open Bitwarden Desktop on macOS. Unlock there and use the vault directly |
-| `/`, `n`, `N` | Find, next match or previous match |
+| `/`, `?`, `n`, `N` | Search forward or backward, then repeat or reverse the direction |
+| `M`, `gb`, `gB`, `wB` | Bookmark, browse bookmarks here, in a tab or in a window |
+| `gi`, `;t`, `;y`, `;o`, `;O`, `;r` | First visible input, input hints, copy link, edit link here or in a tab, rapidly open background links |
+| `xo`, `xO`, `wo`, `wO` | Open or edit the address in a background tab or a new window |
+| `yt`, `yd`, `yp`, `ym` | Copy title, domain, readable URL or Markdown link |
+| `pp`, `Pp`, `wp` | Open an HTTP(S) URL from the clipboard here, in a tab or in a window |
+| Ctrl-V, Shift-Escape | Enter or leave passthrough mode |
+| `ss`, `sl`, `sk` | Prompt for a setting, temporary setting or key binding. With a leading colon, `:ss` and `:sl` remain session commands |
 | `,r` | Reload bindings for every tab in this profile |
 | `,P`, `,p` | Send the current hostname to the installed Raycast-compatible Bitwarden search or Touch ID command. The launcher handles vault access. |
 
@@ -44,7 +53,7 @@ Save-and-close requires a successful write and uses Ladybird’s regular window-
 
 ## Use the palette
 
-Press Tab or Down to select a result, Shift-Tab or Up to go backwards, Enter to accept, and Escape to return to the page. You can also click a row. Without a selected row, Enter runs exactly what you typed. In `:open`, search terms use the search engine selected in Ladybird's settings. Bookmark and history suggestions are local. Private windows exclude normal history. The built-in `:history`, `:bookmarks`, `:downloads` and `:settings` commands open their browser pages.
+Press Tab or Down to select a result, Shift-Tab or Up to go backwards, Enter to accept, and Escape to return to the page. You can also click a row. Ctrl-Tab switches between bookmarks and history. Ctrl-Return opens a selected URL in the background while keeping the picker open. Ctrl-D or Shift-Delete removes a selected history entry. Without a selected row, Enter runs exactly what you typed. In `:open`, search terms use the search engine selected in Ladybird's settings. Bookmark and history suggestions are local. Private windows exclude normal history. The built-in `:history`, `:bookmarks`, `:downloads` and `:settings` commands open their browser pages.
 
 Type `:run ` to list installed executable userscripts. Type `:quickmark-save project name` to name the current page. Use `:qma https://example.org/docs Project docs` to save an explicit URL. The quickmark picker accepts spaces in names. It reads the qutebrowser quickmarks format from a file named `quickmarks` beside `keyboard.json` (one name, a space and an HTTP(S) URL per line). To import, copy your own quickmarks file into that profile before adding entries. Duplicate names are rejected when saving from the browser.
 
@@ -67,21 +76,25 @@ Quit Ladybird Keyboard before replacing it, then launch it again to use the new 
 
 For the local development build, the default config is `~/Library/Preferences/LadybirdKeyboard/Profiles/developer/keyboard.json`. With `--profile-path=/absolute/path`, it is `/absolute/path/config/keyboard.json`. When `XDG_CONFIG_HOME` is set, it replaces `~/Library/Preferences`. JSON uses the Qt parser bundled with the browser.
 
-For example, this profile makes `d` close a tab, unbinds `x`, and adds two personal sequences. Save and press `,r` or enter `:config-reload`. The browser reports an invalid entry and keeps the previous working map.
+Use `:bind ,z tab-next` to persist a normal shortcut, or `:bind ,z` to inspect it. Use `:set tabs.show multiple` for the current and future windows or `:set -t tabs.show never` for this window. The other value is `always`. The config file stores the optional `tabs.show` string beside `normal`.
+
+This personal profile scrolls twenty steps with `d` and `u`, closes with `x`, and restores with `X`. When `x` is bound, background opening moves to `,xo` and `,xO`. Save and press `,r` or enter `:config-reload`. The browser reports an invalid entry and keeps the previous working map.
 
 ```json
 {
   "aliases": { "gpt": "open -t https://chatgpt.com/" },
   "normal": {
-    "d": "tab-close",
-    "x": "",
+    "d": "scroll-down 20",
+    "u": "scroll-up 20",
+    "x": "tab-close",
+    "X": "undo",
     ",w": "open -t https://example.org/",
     ",y": "run clean-link"
   }
 }
 ```
 
-Aliases expand once and can take trailing arguments. For example, `:qm work` opens the quickmark named work. The built-in aliases include `qm`, `qmt`, `qma`, `t`, `tab-focus`, `ss`, `sb` and `sl`. Use an empty string to remove an alias. Commands and bindings update together on reload. Commands such as `:open -t https://example.org/?q=a;b` treat everything after the open option as the destination. The initial map supports case-sensitive printable keys, sequences up to 16 characters and `<Ctrl-Tab>`. Shift-Tab traverses page fields. Edit the JSON file to persist changes.
+Aliases expand once and can take trailing arguments. For example, `:qm work` opens the quickmark named work. The built-in aliases include `qm`, `qmt`, `qma`, `t`, `tab-focus`, `ss`, `sb` and `sl`. Use an empty string to remove an alias. Commands and bindings update together on reload. Commands such as `:open -t https://example.org/?q=a;b` treat everything after the open option as the destination. The initial map supports case-sensitive printable keys, sequences up to 16 characters and modifier names such as `<Ctrl-Tab>`, `<Ctrl-Shift-N>` and `<Alt-1>`. Shift-Tab traverses page fields. Edit the JSON file to persist changes.
 
 ## YouTube declutter
 

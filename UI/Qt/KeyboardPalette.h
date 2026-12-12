@@ -40,6 +40,7 @@ private:
     QStringList m_history;
     qsizetype m_history_position { 0 };
     QString m_history_draft;
+    QString m_killed_text;
 };
 
 }

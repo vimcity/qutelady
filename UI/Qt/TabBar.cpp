@@ -3330,6 +3330,9 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     , m_show_sidebar_button(Application::settings().appearance().show_sidebar_button)
     , m_show_home_button(Application::settings().appearance().show_home_button)
 {
+    auto tabs_show = Application::the().keyboard_bindings().tabs_show();
+    if (Application::browser_options().vim_navigation)
+        m_keyboard_tabs = tabs_show == "multiple" ? KeyboardTabs::Multiple : tabs_show == "never" ? KeyboardTabs::Never : KeyboardTabs::Always;
     // NB: The window is marked as private before any chrome inside it is made.
     if (is_private == WebView::IsPrivate::Yes)
         Theme::mark_private_window(*window());
@@ -3772,6 +3775,13 @@ void TabWidget::set_new_tab_action(QAction* action)
         return;
 
     connect(m_new_tab_button, &QToolButton::clicked, action, &QAction::trigger);
+}
+
+void TabWidget::set_keyboard_tabs(QString const& mode)
+{
+    m_keyboard_tabs = mode == "multiple" ? KeyboardTabs::Multiple : mode == "never" ? KeyboardTabs::Never : KeyboardTabs::Always;
+    update_tab_chrome_visibility();
+    update_tab_layout();
 }
 
 void TabWidget::cycle_keyboard_tabs()

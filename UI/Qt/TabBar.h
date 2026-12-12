@@ -355,6 +355,7 @@ public:
 
     void set_tab_bar_visible(bool visible);
     void cycle_keyboard_tabs();
+    void set_keyboard_tabs(QString const&);
 
     enum class NotificationBarSlot : u8 {
         SandboxOff,

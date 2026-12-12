@@ -15,6 +15,7 @@
 #include <UI/Qt/StringUtils.h>
 
 #include <QBoxLayout>
+#include <QClipboard>
 #include <QDir>
 #include <QFile>
 #include <QKeyEvent>
@@ -160,7 +161,7 @@ void KeyboardPalette::refresh()
     auto prefix = verb + " ";
     auto query = first_space < 0 ? QString {} : input.mid(first_space + 1).trimmed();
     auto option = query.section(' ', 0, 0);
-    if (((verb == "open" || verb == "quickmark-load") && option == "-t") || (verb == "open" && option == "-b")) {
+    if (((verb == "open" || verb == "quickmark-load" || verb == "bookmark-load") && (option == "-t" || option == "-w")) || (verb == "open" && option == "-b")) {
         prefix += option + ' ';
         query = query.mid(2).trimmed();
     }
@@ -175,6 +176,20 @@ void KeyboardPalette::refresh()
         for (auto it = aliases.begin(); it != aliases.end(); ++it) {
             if (it.key().contains(input, Qt::CaseInsensitive))
                 add_row(it.key() + "    " + it.value(), it.key());
+        }
+    } else if (verb == "help" || verb == "bind") {
+        auto const& entries = bindings.entries();
+        for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
+            if (matches(it.key()) || matches(it.value()))
+                add_row(it.key() + "    " + it.value(), "bind " + it.key());
+        }
+    } else if (verb == "set") {
+        bool temporary = query == "-t" || query.startsWith("-t ");
+        if (temporary)
+            query = query.mid(2).trimmed();
+        for (auto option : { "tabs.show always", "tabs.show multiple", "tabs.show never" }) {
+            if (matches(option))
+                add_row(option, QString(temporary ? "set -t " : "set ") + option);
         }
     } else if (verb == "tab" && browser) {
         for (int i = 0; i < browser->tab_count(); ++i) {
@@ -202,21 +217,26 @@ void KeyboardPalette::refresh()
             if (matches(it.key()) || matches(it.value()))
                 add_row(it.key() + "   " + it.value(), prefix + it.key());
         }
-    } else if (verb == "open" && browser) {
+    } else if ((verb == "open" || verb == "bookmark-load") && browser) {
+        if (verb == "bookmark-load")
+            prefix.replace("bookmark-load", "open");
         QSet<QString> seen;
-        auto add_url = [&](QString const& source, String const& title, String const& address) {
+        auto add_url = [&](QString const& source, String const& title, String const& address, bool history = false) {
             auto url = qstring_from_ak_string(address);
             if (!seen.contains(url)) {
                 seen.insert(url);
                 add_row(source + "   " + qstring_from_ak_string(title) + "   " + url, prefix + url);
+                auto* item = m_rows->item(m_rows->count() - 1);
+                item->setData(Qt::UserRole + 1, url);
+                item->setData(Qt::UserRole + 2, history);
             }
         };
         auto needle = ak_string_from_qstring(query);
         for (auto const& mark : Application::bookmarks().suggestions_for(needle, 12))
             add_url(tr("Bookmark"), mark.title.value_or(String {}), mark.text);
-        if (browser->is_private() == WebView::IsPrivate::No) {
+        if (verb == "open" && browser->is_private() == WebView::IsPrivate::No) {
             for (auto const& entry : Application::history_store().list_entries(needle, 0, 20))
-                add_url(tr("History"), entry.title.value_or(String {}), entry.url);
+                add_url(tr("History"), entry.title.value_or(String {}), entry.url, true);
         }
     }
     m_rows->setFixedHeight(qMax(0, m_rows->sizeHintForRow(0)) * qMin(6, m_rows->count()) + 2 * m_rows->frameWidth());
@@ -229,6 +249,10 @@ void KeyboardPalette::accept_row()
     auto row = m_rows->currentRow();
 
     auto command = row < 0 ? text() : m_rows->item(row)->data(Qt::UserRole).toString();
+    if (row >= 0 && command.startsWith("bind ") && text().startsWith("bind ")) {
+        setText(command + " ");
+        return;
+    }
     // Numbered tab rows refer to a live object even if another tab closed during selection.
     if (row >= 0 && command.startsWith("tab ")) {
         auto* browser = qobject_cast<BrowserWindow*>(window());
@@ -255,6 +279,13 @@ void KeyboardPalette::accept_row()
 
 bool KeyboardPalette::event(QEvent* event)
 {
+    if (event->type() == QEvent::ShortcutOverride) {
+        auto stroke = KeyboardBindings::key_text(*static_cast<QKeyEvent*>(event));
+        if (stroke == "<Ctrl-Tab>" || stroke == "<Ctrl-Shift-Tab>" || stroke == "<Ctrl-Return>") {
+            event->accept();
+            return true;
+        }
+    }
     if (event->type() == QEvent::KeyPress) {
         auto* key = static_cast<QKeyEvent*>(event);
         if (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab) {
@@ -273,6 +304,122 @@ void KeyboardPalette::keyPressEvent(QKeyEvent* event)
 #else
     constexpr auto control_key = Qt::ControlModifier;
 #endif
+    auto stroke = KeyboardBindings::key_text(*event);
+    if (stroke == "<Ctrl-Tab>" || stroke == "<Ctrl-Shift-Tab>") {
+        if (m_address_timer->isActive())
+            refresh();
+        QList<int> starts;
+        int category = -1;
+        for (int i = 0; i < m_rows->count(); ++i) {
+            auto* item = m_rows->item(i);
+            int type = item->data(Qt::UserRole + 2).toBool() ? 2 : item->data(Qt::UserRole + 1).isValid() ? 1 : 0;
+            if (type != category)
+                starts.append(i);
+            category = type;
+        }
+        if (starts.isEmpty())
+            return;
+        int group = -1;
+        while (group + 1 < starts.size() && starts[group + 1] <= m_rows->currentRow())
+            ++group;
+        bool back = stroke == "<Ctrl-Shift-Tab>";
+        int next = back ? (group <= 0 ? starts.size() - 1 : group - 1) : (group + 1) % starts.size();
+        m_rows->setCurrentRow(starts[next]);
+        return;
+    }
+    if (stroke == "<Ctrl-Return>") {
+        if (auto* item = m_rows->currentItem()) {
+            auto url = item->data(Qt::UserRole + 1);
+            if (url.isValid()) {
+                m_submit("open -b " + url.toString());
+                if (m_rows->currentRow() + 1 < m_rows->count())
+                    m_rows->setCurrentRow(m_rows->currentRow() + 1);
+                return;
+            }
+        }
+        accept_row();
+        return;
+    }
+    if (stroke == "<Ctrl-A>" || stroke == "<Ctrl-E>") {
+        setCursorPosition(stroke == "<Ctrl-A>" ? 0 : text().size());
+        return;
+    }
+    if (stroke == "<Ctrl-B>" || stroke == "<Ctrl-F>") {
+        if (stroke == "<Ctrl-B>")
+            cursorBackward(false);
+        else
+            cursorForward(false);
+        return;
+    }
+    if (stroke == "<Alt-B>" || stroke == "<Alt-F>") {
+        if (stroke == "<Alt-B>")
+            cursorWordBackward(false);
+        else
+            cursorWordForward(false);
+        return;
+    }
+    if (stroke == "<Ctrl-H>") {
+        backspace();
+        return;
+    }
+    if (stroke == "<Ctrl-Y>") {
+        insert(m_killed_text);
+        return;
+    }
+    if (stroke == "<Ctrl-U>" || stroke == "<Ctrl-K>" || stroke == "<Ctrl-W>" || stroke == "<Ctrl-Shift-W>" || stroke == "<Alt-D>" || (key == Qt::Key_Backspace && event->modifiers() == Qt::AltModifier)) {
+        auto position = cursorPosition();
+        auto content = text();
+        if (stroke == "<Ctrl-U>")
+            setSelection(0, position);
+        else if (stroke == "<Ctrl-K>")
+            setSelection(position, content.size() - position);
+        else if (stroke == "<Alt-D>")
+            cursorWordForward(true);
+        else if (key == Qt::Key_Backspace)
+            cursorWordBackward(true);
+        else {
+            int start = position;
+            auto delimiter = [&](QChar c) { return c.isSpace() || (stroke == "<Ctrl-Shift-W>" && c == '/'); };
+            while (start && delimiter(content[start - 1]))
+                --start;
+            while (start && !delimiter(content[start - 1]))
+                --start;
+            setSelection(start, position - start);
+        }
+        if (hasSelectedText()) {
+            m_killed_text = selectedText();
+            insert({});
+        }
+        return;
+    }
+    if (stroke == "<Ctrl-D>" || (key == Qt::Key_Delete && event->modifiers() == Qt::ShiftModifier)) {
+        auto* item = m_rows->currentItem();
+        if (item && item->data(Qt::UserRole + 2).toBool()) {
+            auto target = ak_url_from_qurl(QUrl(item->data(Qt::UserRole + 1).toString()));
+            if (target.has_value()) {
+                Application::history_store().remove_entry_for_url(*target);
+                refresh();
+            }
+        }
+        return;
+    }
+    if (stroke == "<Ctrl-C>" || stroke == "<Ctrl-Shift-C>") {
+        if (auto* row = m_rows->currentItem()) {
+            auto url = row->data(Qt::UserRole + 1);
+            QApplication::clipboard()->setText(url.isValid() ? url.toString() : row->data(Qt::UserRole).toString());
+        } else
+            copy();
+        return;
+    }
+    if (key == Qt::Key_PageUp || key == Qt::Key_PageDown) {
+        if (m_address_timer->isActive())
+            refresh();
+        if (m_rows->count()) {
+            int target = m_rows->currentRow() + (key == Qt::Key_PageUp ? -6 : 6);
+            m_rows->setCurrentRow(qBound(0, target, m_rows->count() - 1));
+        }
+        return;
+    }
     if (event->modifiers() == control_key && (key == Qt::Key_P || key == Qt::Key_N)) {
         if (m_history_position == m_history.size())
             m_history_draft = text();

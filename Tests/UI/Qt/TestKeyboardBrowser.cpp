@@ -58,7 +58,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     WebView::set_helper_process_directory_for_testing(ByteString(KEYBOARD_HELPER_DIR));
 
     QTemporaryDir fixture;
-    if (!fixture.isValid() || !write_page(fixture.filePath("home.html"), "<title>Home</title><a href='form.html'>Form</a><script>addEventListener('keydown',event=>{if(event.key==='x') document.title='Page received x';})</script>")
+    if (!fixture.isValid() || !write_page(fixture.filePath("home.html"), "<title>Home</title><style>body{height:4000px}</style><a href='form.html'>Form</a><script>addEventListener('scroll',()=>document.title='offset '+scrollY);addEventListener('keydown',event=>{if(event.key==='x') document.title='Page received x';})</script>")
         || !write_page(fixture.filePath("form.html"), R"(<title>Form</title><input type=email oninput="document.title=this.value">
             <input type=password oninput="document.title='Password '+this.value.length">
             <div contenteditable oninput="document.title='Editor '+this.textContent">edit</div>)"))
@@ -110,6 +110,67 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     key(view, Qt::Key_Escape);
     if (!QTest::qWaitFor([&] { return mode->text() == "NORMAL"; }, 3000))
         return Error::from_string_literal("Escape did not return from explicit insert mode");
+    auto* picker = initial->findChild<QLineEdit*>("keyboardCommand");
+    auto expect_prompt = [&](QString const& prefix) {
+        bool ok = picker && QTest::qWaitFor([&] { return picker->hasFocus() && picker->text().startsWith(prefix); }, 3000);
+        if (ok)
+            key(*picker, Qt::Key_Escape);
+        return ok;
+    };
+    key(view, Qt::Key_X, "x");
+    key(view, Qt::Key_O, "o");
+    if (!expect_prompt("open -b "))
+        return Error::from_string_literal("xo did not open background prompt");
+    key(view, Qt::Key_B, "b");
+    if (!expect_prompt("quickmark-load "))
+        return Error::from_string_literal("b did not open quickmarks");
+    key(view, Qt::Key_G, "g");
+    key(view, Qt::Key_B, "B", Qt::ShiftModifier);
+    if (!expect_prompt("bookmark-load -t "))
+        return Error::from_string_literal("gB did not open bookmark picker");
+    key(view, Qt::Key_Semicolon, ";");
+    key(view, Qt::Key_O, "O", Qt::ShiftModifier);
+    key(view, Qt::Key_A, "a");
+    key(view, Qt::Key_A, "a");
+    if (!expect_prompt("open -t file:") || !picker->text().endsWith("/form.html"))
+        return Error::from_string_literal("Hint URL was not delivered to palette");
+    key(view, Qt::Key_V, "v");
+    if (mode->text() != "CARET")
+        return Error::from_string_literal("v did not enter caret mode");
+    key(view, Qt::Key_V, "v");
+    key(view, Qt::Key_L, "l");
+    if (mode->text() != "VISUAL")
+        return Error::from_string_literal("Caret selection toggle failed");
+    key(view, Qt::Key_Escape);
+    key(view, Qt::Key_Q, "q");
+    key(view, Qt::Key_A, "a");
+    key(view, Qt::Key_J, "j");
+    if (!mode->text().startsWith("RECORDING"))
+        return Error::from_string_literal("q did not start recording");
+    key(view, Qt::Key_Q, "q");
+    key(view, Qt::Key_At, "@", Qt::ShiftModifier);
+    key(view, Qt::Key_A, "a");
+    if (mode->text() != "NORMAL")
+        return Error::from_string_literal("Macro did not leave register mode");
+    auto scrolled = [&](QString const& title) {
+        return QTest::qWaitFor([&] { return initial->title() == title; }, 3000);
+    };
+    if (!scrolled("offset 80"))
+        return Error::from_string_literal("Recorded scroll did not replay");
+    key(view, Qt::Key_QuoteLeft, "`");
+    key(view, Qt::Key_A, "a");
+    key(view, Qt::Key_3, "3");
+    key(view, Qt::Key_J, "j");
+    if (!scrolled("offset 200"))
+        return Error::from_string_literal("3j did not scroll 120 pixels");
+    key(view, Qt::Key_Apostrophe, "'");
+    key(view, Qt::Key_A, "a");
+    if (!scrolled("offset 80"))
+        return Error::from_string_literal("Scroll mark failed to restore the previous position");
+    key(view, Qt::Key_G, "g");
+    key(view, Qt::Key_G, "g");
+    if (!scrolled("offset 0"))
+        return Error::from_string_literal("gg failed to return to the top");
     auto* strip = window.findChild<QWidget*>("LadybirdTabStrip");
     if (!strip || !strip->isVisible())
         return Error::from_string_literal("Fixture started without a horizontal tab strip");
@@ -139,7 +200,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     select_hint(view);
     if (!ready("Form"))
         return Error::from_string_literal("Hint did not follow link");
-    select_hint(view);
+    key(view, Qt::Key_G, "g");
+    key(view, Qt::Key_I, "i");
     if (!QTest::qWaitFor([&] { return view.input_method_state().is_enabled; }, 5000))
         return Error::from_string_literal("Hint did not focus email");
     if (mode->text() != "INSERT")
@@ -179,13 +241,13 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         return Error::from_string_literal("open -t did not create a second tab");
     auto& second_view = window.current_tab()->view();
     second_view.setFocus();
-    key(second_view, Qt::Key_X, "x");
+    key(second_view, Qt::Key_D, "d");
     if (!QTest::qWaitFor([&] { return window.tab_count() == 1; }, 5000))
-        return Error::from_string_literal("x did not close tab");
+        return Error::from_string_literal("d did not close tab");
     window.current_tab()->view().setFocus();
-    key(window.current_tab()->view(), Qt::Key_X, "X", Qt::ShiftModifier);
+    key(window.current_tab()->view(), Qt::Key_U, "u");
     if (!QTest::qWaitFor([&] { return window.tab_count() == 2; }, 5000) || !ready("Home"))
-        return Error::from_string_literal("X did not restore tab");
+        return Error::from_string_literal("u did not restore tab");
     auto* home = window.current_tab();
     auto* editor = home->findChild<QLineEdit*>("keyboardCommand");
     auto* rows = home->findChild<QListWidget*>("keyboardResults");
@@ -247,6 +309,13 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 #else
     constexpr auto physical_control = Qt::ControlModifier;
 #endif
+    key(*editor, Qt::Key_A, {}, physical_control);
+    key(*editor, Qt::Key_K, {}, physical_control);
+    if (!editor->text().isEmpty())
+        return Error::from_string_literal("Ctrl-A Ctrl-K failed to cut the draft");
+    key(*editor, Qt::Key_Y, {}, physical_control);
+    if (editor->text() != "unfinished")
+        return Error::from_string_literal("Ctrl-Y failed to restore the draft");
     key(*editor, Qt::Key_P, {}, physical_control);
     if (editor->text() != "edit-url -t")
         return Error::from_string_literal("Command recall did not retrieve the previous command");
@@ -254,6 +323,39 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if (editor->text() != "unfinished")
         return Error::from_string_literal("Command recall lost the draft");
     key(*editor, Qt::Key_Escape);
+    command("help");
+    editor->setText("help hint-first-input");
+    if (rows->count() != 1 || !rows->item(0)->text().startsWith("gi "))
+        return Error::from_string_literal("Help did not list actual key bindings");
+    key(*editor, Qt::Key_Escape);
+    command("set -t tabs.show never");
+    if (strip->isVisible())
+        return Error::from_string_literal("Temporary tabs.show never did not hide the strip");
+    command("set -t tabs.show multiple");
+    if (!strip->isVisible())
+        return Error::from_string_literal("Temporary tabs.show multiple did not restore the strip");
+    first->view().setFocus();
+    key(first->view(), Qt::Key_V, {}, physical_control);
+    auto* first_mode = first->findChild<QLabel*>("keyboardMode");
+    if (!first_mode->text().startsWith("PASSTHROUGH"))
+        return Error::from_string_literal("Ctrl-V failed to enter passthrough");
+    key(first->view(), Qt::Key_Escape);
+    if (!first_mode->text().startsWith("PASSTHROUGH"))
+        return Error::from_string_literal("Plain Escape incorrectly left passthrough");
+    key(first->view(), Qt::Key_Escape, {}, Qt::ShiftModifier);
+    if (!QTest::qWaitFor([&] { return first_mode->text() == "NORMAL"; }, 3000))
+        return Error::from_string_literal("Shift-Escape failed to leave passthrough");
+    key(first->view(), Qt::Key_2, "2");
+    key(first->view(), Qt::Key_J, "J", Qt::ShiftModifier);
+    QTest::qWait(100);
+    if (window.current_tab() != first)
+        return Error::from_string_literal("Numeric tab count failed to wrap");
+    key(first->view(), Qt::Key_2, "2");
+    key(first->view(), Qt::Key_G, "g");
+    key(first->view(), Qt::Key_M, "m");
+    if (!QTest::qWaitFor([&] { return window.tab_at(1) == first; }, 3000))
+        return Error::from_string_literal("2gm did not move to tab 2");
+    command("tab-move start");
     command("wq");
     if (!window.isVisible() || app->is_quit_in_progress())
         return Error::from_string_literal("Save-and-close proceeded without recoverable URLs");
@@ -278,9 +380,31 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     key(first->view(), Qt::Key_O, "o");
     if (!QTest::qWaitFor([&] { return editor->hasFocus(); }, 3000))
         return Error::from_string_literal("Open picker did not receive focus");
+    editor->setText("open palette-");
+    key(*editor, Qt::Key_Tab, {}, physical_control);
+    if (!rows->currentItem() || !rows->currentItem()->text().startsWith("Bookmark"))
+        return Error::from_string_literal("Ctrl-Tab did not reach bookmarks");
+    key(*editor, Qt::Key_Tab, {}, physical_control);
+    if (!rows->currentItem() || !rows->currentItem()->text().startsWith("History"))
+        return Error::from_string_literal("Ctrl-Tab did not reach history");
+    key(*editor, Qt::Key_Return, {}, physical_control);
+    if (!editor->hasFocus() || window.tab_count() != 3 || window.current_tab() != first)
+        return Error::from_string_literal("Ctrl-Return did not preserve the open picker");
+    window.close_tab_without_keeping_it(window.tab_index(first) + 1);
     editor->setText("open -t palette-history");
     if (!QTest::qWaitFor([&] { return rows->count() == 1 && rows->item(0)->text().startsWith("History"); }, 3000))
         return Error::from_string_literal("History missing from open completions");
+    key(*editor, Qt::Key_Tab);
+    key(*editor, Qt::Key_D, {}, physical_control);
+    if (rows->count() != 0)
+        return Error::from_string_literal("Ctrl-D did not delete the selected history result");
+    Ladybird::Application::history_store().record_visit(*history_url, "Palette history fixture"_string);
+    editor->setText("bookmark-load -w palette-history");
+    if (rows->count() != 0)
+        return Error::from_string_literal("Bookmark picker leaked history");
+    editor->setText("bookmark-load -w palette-bookmark");
+    if (rows->count() != 1 || !rows->item(0)->data(Qt::UserRole).toString().startsWith("open -w https://palette-bookmark"))
+        return Error::from_string_literal("Window bookmark picker lost destination");
     editor->setText("open palette-bookmark");
     if (!QTest::qWaitFor([&] { return rows->count() == 1 && rows->item(0)->text().startsWith("Bookmark"); }, 3000))
         return Error::from_string_literal("Bookmark missing from open completions");
@@ -367,6 +491,6 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         return Error::from_string_literal("Native close checks did not finish closing the fixture windows");
     outln("PASS background link hint, conditional tab strip, zoom, edit URL, command recall, background open, failed-save protection, multi-window save-and-quit");
     outln("PASS palette discovery, tab selection and move, pin toggle, history, bookmarks, private history exclusion, quickmarks, aliases, script picker, deferred tab capture, named session restore and repeat load, Escape");
-    outln("PASS Qt keyboard routing, full-height page layout, explicit insert/Escape, Shift-T tab picker, link hint, email, password, contenteditable, Escape, :open -t, close, undo");
+    outln("PASS xo, b, gB, link edit, caret, macro, gi, readline, Qt keyboard routing, full-height page layout, explicit insert/Escape, Shift-T tab picker, link hint, email, password, contenteditable, Escape, :open -t, close, undo");
     return 0;
 }

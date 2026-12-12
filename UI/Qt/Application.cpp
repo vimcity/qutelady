@@ -1882,9 +1882,9 @@ void Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
 
     auto unit = closed_unit.value().release_value();
 
-    auto* window = target_window;
+    auto* window = reopen_closed_window == ReopenClosedWindow::AlwaysNewWindow ? nullptr : target_window;
     bool restoring_to_source_window = false;
-    if (!unit.was_window && unit.source_window_id.has_value()) {
+    if (window && !unit.was_window && unit.source_window_id.has_value()) {
         for (auto* widget : QApplication::topLevelWidgets()) {
             auto* candidate = as_if<BrowserWindow>(widget);
             if (!candidate || candidate->is_private() != is_private || candidate->session_window_id() != unit.source_window_id)

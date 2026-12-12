@@ -1548,10 +1548,26 @@ void ConnectionFromUI::view_vim_link_hints(u64 view_id, u8 command, u8 first, u8
     switch (command) {
     case 'f':
     case 'b':
+    case 'h':
+    case 'e':
+    case 'a':
+    case 'i':
+    case 'j':
+    case 'w':
+    case 'y':
+    case 'o':
+    case 'q':
+    case 'd':
+    case 'r':
+    case 'z':
     case 't': {
         bool browser_page = command == 'f' && view->url().scheme() == "about"sv;
-        view->run_javascript(MUST(String::formatted("{}('{}', {})", show_vim_link_hints_script,
-            static_cast<char>(command), browser_page ? "true"sv : "false"sv)));
+        auto script = MUST(String::formatted("{}('{}', {})", show_vim_link_hints_script,
+            static_cast<char>(command), browser_page ? "true"sv : "false"sv));
+        if (command == 'a')
+            view->page().select_vim_link_hint(script, WebView::WebContentPage::VimHintAction::LinkTarget);
+        else
+            view->run_javascript(script);
         break;
     }
     case 'x':
@@ -1564,6 +1580,45 @@ void ConnectionFromUI::view_vim_link_hints(u64 view_id, u8 command, u8 first, u8
             view->run_javascript("document[Symbol.for('ladybird.vimLinkHints')]?.filter('')"_string);
         }
         break;
+    case 'n':
+    case 'm': {
+        using Action = WebView::WebContentPage::VimHintAction;
+        view->page().select_vim_link_hint(R"js((() => {
+            const node = getSelection()?.focusNode;
+            const link = (node?.parentElement?.closest('a[href]') || document.activeElement?.closest('a[href]'));
+            if (link && /^(https?|file):$/.test(link.protocol)) return link.href;
+        })())js"_string,
+            command == 'n' ? Action::CurrentTab : Action::NewTab);
+        break;
+    }
+    case '[':
+    case ']':
+    case '{':
+    case '}': {
+        bool next = command == ']' || command == '}';
+        auto script = MUST(String::formatted(R"js(
+            ((rel) => {{
+                const links = [...document.querySelectorAll('a[href],link[rel][href]')].filter(a => /^https?:$/.test(a.protocol));
+                const label = rel === 'next' ? /^(next( page)?|[›»→>]+)$/i : /^(prev(ious)?( page)?|[‹«←<]+)$/i;
+                return (links.find(a => a.relList.contains(rel)) || links.find(a => label.test((a.getAttribute('aria-label') || a.textContent).trim())))?.href;
+            }})('{}')
+        )js",
+            next ? "next"sv : "prev"sv));
+        using Action = WebView::WebContentPage::VimHintAction;
+        view->page().select_vim_link_hint(script, command == '[' || command == ']' ? Action::CurrentTab : Action::NewTab);
+        break;
+    }
+    case 'H':
+    case 'E':
+    case 'I':
+    case 'J':
+    case 'W':
+    case 'Y':
+    case 'O':
+    case 'Q':
+    case 'D':
+    case 'R':
+    case 'Z':
     case 's':
     case 'B':
     case 'T': {
@@ -1572,9 +1627,18 @@ void ConnectionFromUI::view_vim_link_hints(u64 view_id, u8 command, u8 first, u8
         auto script = MUST(String::formatted("document[Symbol.for('ladybird.vimLinkHints')]?.select('{}{}')", static_cast<char>(first), static_cast<char>(second)));
         using Action = WebView::WebContentPage::VimHintAction;
         auto action = Action::CurrentTab;
-        if (command == 'T')
+        if (command == 'Y' || command == 'O' || command == 'Q' || command == 'D') {
+            view->page().select_vim_link_hint(script, Action::LinkTarget, [view_id, command](URL::URL const& url) {
+                if (auto* ui = ConnectionFromUI::the())
+                    ui->async_view_keyboard_target(view_id, command, url);
+            });
+            break;
+        }
+        if (command == 'W' || command == 'Z')
+            action = Action::NewWindow;
+        else if (command == 'T' || command == 'J')
             action = Action::NewTab;
-        else if (command == 'B')
+        else if (command == 'B' || command == 'R')
             action = Action::BackgroundTab;
         view->page().select_vim_link_hint(script, action);
         break;
@@ -1590,6 +1654,39 @@ void ConnectionFromUI::view_scroll_for_vim_navigation(u64 view_id, u8 command, i
 
     int distance = 40 * count;
     switch (command) {
+    case 'M':
+    case 'J':
+        // Marks live only for the lifetime of this document. Only integer data crosses into JS.
+        view->run_javascript(MUST(String::formatted(R"js(
+            ((save, key) => {{
+                const marks = document[Symbol.for('ladybird.keyboardMarks')] ??= new Map();
+                const here = [scrollX, scrollY];
+                if (save) marks.set(key, here);
+                else if (marks.has(key)) {{
+                    const point = marks.get(key);
+                    marks.set(39, here);
+                    window.scrollTo(point[0], point[1]);
+                }}
+            }})({}, {})
+        )js",
+            command == 'M' ? 1 : 0, count)));
+        break;
+    case 'v':
+    case 'V':
+        view->run_javascript(MUST(String::formatted("{}({}, {})", keyboard_caret_script, count, command == 'V' ? 1 : 0)));
+        break;
+    case 'd':
+    case 'u':
+    case 'f':
+    case 'b': {
+        auto half_pages = (command == 'd' || command == 'u' ? 1 : 2) * count;
+        view->run_javascript(MUST(String::formatted("void window.scrollBy(0, window.innerHeight * {} / 2)", command == 'b' || command == 'u' ? -half_pages : half_pages)));
+        break;
+    }
+    case '%':
+        if (count <= 100)
+            view->run_javascript(MUST(String::formatted("void window.scrollTo(window.scrollX, (document.scrollingElement.scrollHeight - window.innerHeight) * {} / 100)", count)));
+        break;
     case 'h':
     case 'l':
         view->run_javascript(MUST(String::formatted("void window.scrollBy({}, 0)", command == 'h' ? -distance : distance)));

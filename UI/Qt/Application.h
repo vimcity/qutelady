@@ -156,6 +156,7 @@ public:
     enum class ReopenClosedWindow {
         InNewWindow,
         InTargetWindow,
+        AlwaysNewWindow,
     };
     // Reopens the given closed tab or window, or else the one closed most recently.
     void reopen_recently_closed_tab(BrowserWindow* target_window, Optional<SessionWindowId> = {}, ReopenClosedWindow = ReopenClosedWindow::InNewWindow);

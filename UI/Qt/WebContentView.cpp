@@ -951,6 +951,8 @@ bool WebContentView::vim_editor_has_keys() const
 
 void WebContentView::update_keyboard_mode_status()
 {
+    if (m_keyboard_passthrough)
+        return;
     bool insert = m_vim_insert_mode || vim_editor_has_keys();
     if (insert == m_keyboard_insert_displayed)
         return;
@@ -961,13 +963,92 @@ void WebContentView::update_keyboard_mode_status()
 
 void WebContentView::reset_vim_prefix()
 {
+    m_keyboard_count = 0;
     m_keyboard_sequence.clear();
     m_vim_prefix.invalidate();
 }
 
+void WebContentView::reset_document_keyboard_mode()
+{
+    reset_vim_prefix();
+    m_keyboard_register_action = 0;
+    m_keyboard_recording = {};
+    m_keyboard_caret = false;
+    m_keyboard_selecting = false;
+    if (on_keyboard_status && !m_keyboard_passthrough && !m_vim_insert_mode && !vim_editor_has_keys())
+        on_keyboard_status(tr("NORMAL"));
+}
+
+void WebContentView::start_keyboard_mode(KeyboardAction action)
+{
+    using enum KeyboardAction;
+    if (action == Caret || action == CaretLine) {
+        m_keyboard_caret = true;
+        m_keyboard_selecting = action == CaretLine;
+        scroll_for_vim_navigation('v', m_keyboard_selecting ? 'V' : 'v');
+        on_keyboard_status(m_keyboard_selecting ? tr("VISUAL") : tr("CARET"));
+        return;
+    }
+    if (action == Record && !m_keyboard_recording.isNull()) {
+        m_keyboard_recording = {};
+        on_keyboard_status(tr("NORMAL"));
+        return;
+    }
+    m_keyboard_register_action = action == Record ? 'q' : action == Play ? '@'
+        : action == MarkSet                                              ? 'M'
+                                                                         : 'J';
+    on_keyboard_status(action == Record ? tr("Record macro in register") : action == Play ? tr("Play register")
+            : action == MarkSet                                                           ? tr("Set scroll mark")
+                                                                                          : tr("Jump to mark"));
+}
+
+bool WebContentView::handle_keyboard_caret(QKeyEvent const& event)
+{
+    auto key = KeyboardBindings::key_text(event);
+    if (event.key() == Qt::Key_Escape || key == "c" || key == "y" || key == "Y" || key == "<Return>") {
+        if (key == "y" || key == "Y" || key == "<Return>")
+            copy_selection();
+        reset_document_keyboard_mode();
+        return true;
+    }
+    if (event.key() == Qt::Key_Shift)
+        return true;
+    bool gg = key == "g" && m_keyboard_sequence == "g";
+    reset_vim_prefix();
+    if (key == "g" && !gg) {
+        m_keyboard_sequence = key;
+        return true;
+    }
+    if (key == "v" || key == "V" || key == " " || key == "<Ctrl-Space>") {
+        m_keyboard_selecting = key != "<Ctrl-Space>" && !m_keyboard_selecting;
+        if (!m_keyboard_selecting || key == "V")
+            scroll_for_vim_navigation('v', m_keyboard_selecting ? 'V' : 'v');
+        on_keyboard_status(m_keyboard_selecting ? tr("VISUAL") : tr("CARET"));
+    } else if (key.size() == 1 && QStringLiteral("HJKL").contains(key)) {
+        scroll_for_vim_navigation(key.toLower().front().toLatin1());
+    } else if (key.size() == 1 && QStringLiteral("hjklweb0$gGo[]{}").contains(key)) {
+        scroll_for_vim_navigation(m_keyboard_selecting ? 'V' : 'v', key.front().toLatin1());
+    }
+    return true;
+}
+
 bool WebContentView::handle_vim_key(QKeyEvent const& event)
 {
+    if (m_keyboard_passthrough) {
+        if (event.key() != Qt::Key_Escape || event.modifiers() != Qt::ShiftModifier)
+            return false;
+        m_keyboard_passthrough = false;
+        if (on_keyboard_insert_mode_changed)
+            on_keyboard_insert_mode_changed(vim_editor_has_keys());
+        return true;
+    }
     if (m_vim_hint_mode) {
+        auto key = KeyboardBindings::key_text(event);
+        if (key == "<Ctrl-R>" || key == "<Ctrl-F>" || key == "<Ctrl-B>") {
+            start_keyboard_hints(key == "<Ctrl-R>" ? KeyboardAction::HintRapid : key == "<Ctrl-B>" ? KeyboardAction::HintBackground
+                                                                                                   : KeyboardAction::Hint);
+            return true;
+        }
         if (event.isAutoRepeat())
             return true;
         auto const modifiers = event.modifiers();
@@ -987,10 +1068,13 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
                 update_vim_link_hints('p', letter);
             } else {
                 // A foreground hint may focus an editor. Forward typing until WebContent reports its new focus.
-                m_vim_field_focus_pending = m_vim_hint_mode == 'f';
+                m_vim_field_focus_pending = m_vim_hint_mode == 'f' || m_vim_hint_mode == 'e';
                 auto command = m_vim_hint_mode == 'f' ? 's' : m_vim_hint_mode - 'a' + 'A';
                 update_vim_link_hints(command, m_vim_hint_prefix, letter);
-                m_vim_hint_mode = 0;
+                if (m_vim_hint_mode == 'r' || m_vim_hint_mode == 'z')
+                    update_vim_link_hints(m_vim_hint_mode);
+                else
+                    m_vim_hint_mode = 0;
                 m_vim_hint_prefix = 0;
             }
             return true;
@@ -1000,14 +1084,44 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
     }
 
     if (vim_editor_has_keys()) {
+        m_keyboard_caret = false;
+        m_keyboard_register_action = 0;
         reset_vim_prefix();
         return false;
     }
 
+    if (m_keyboard_caret)
+        return handle_keyboard_caret(event);
+    if (m_keyboard_register_action) {
+        if (event.key() == Qt::Key_Shift)
+            return true;
+        auto action = m_keyboard_register_action;
+        m_keyboard_register_action = 0;
+        on_keyboard_status(tr("NORMAL"));
+        auto key = KeyboardBindings::key_text(event);
+        if (key.size() != 1 || (!key.front().isLetterOrNumber() && key != "'") || key.front().unicode() > 127)
+            return true;
+        auto reg = key.front();
+        if (action == 'q') {
+            m_keyboard_recording = reg;
+            m_keyboard_macros[reg].clear();
+            on_keyboard_status(tr("RECORDING %1 · q to stop").arg(reg));
+        } else if (action == '@') {
+            // Only replay non-interactive, tab-local actions. Never capture text or page events.
+            auto commands = m_keyboard_macros.value(reg);
+            for (auto const& command : commands)
+                on_vim_browser_command(command);
+        } else {
+            scroll_for_vim_navigation(action, reg.unicode());
+        }
+        return true;
+    }
     if (event.key() == Qt::Key_Escape && event.modifiers() == Qt::NoModifier) {
-        bool handled = m_vim_insert_mode || !m_keyboard_sequence.isEmpty();
+        bool handled = m_vim_insert_mode || m_keyboard_count || !m_keyboard_sequence.isEmpty();
         m_vim_insert_mode = false;
         reset_vim_prefix();
+        if (!handled && on_vim_browser_command)
+            on_vim_browser_command("clear-search");
         return handled;
     }
 
@@ -1016,7 +1130,7 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
 
     auto key = KeyboardBindings::key_text(event);
     if (key.isEmpty()) {
-        if (event.key() != Qt::Key_Shift)
+        if (event.key() != Qt::Key_Shift && event.key() != Qt::Key_Control && event.key() != Qt::Key_Meta && event.key() != Qt::Key_Alt)
             reset_vim_prefix();
         return false;
     }
@@ -1026,6 +1140,11 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
     bool prefix = false;
     auto& bindings = Application::the().keyboard_bindings();
     auto command = bindings.match(m_keyboard_sequence + key, prefix);
+    if (command.isEmpty() && !prefix && m_keyboard_sequence.isEmpty() && key.size() == 1 && key.front().isDigit() && (m_keyboard_count || key != "0")) {
+        m_keyboard_count = qMin(1000, m_keyboard_count * 10 + key.front().digitValue());
+        m_vim_prefix.start();
+        return true;
+    }
     if (command.isEmpty() && !prefix && !m_keyboard_sequence.isEmpty()) {
         reset_vim_prefix();
         command = bindings.match(key, prefix);
@@ -1037,11 +1156,34 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
         }
         return true;
     }
+    int count = m_keyboard_count;
     reset_vim_prefix();
+    if (count) {
+        if (command == "tab" || command == "tab-move")
+            command += " " + QString::number(count);
+        else if (command == "scroll-top" || command == "scroll-bottom")
+            command = "scroll-percent " + QString::number(qMin(count, 100));
+        else if (command.startsWith("scroll-") || command == "tab-next" || command == "tab-prev" || command == "back" || command == "forward" || command == "zoom-in" || command == "zoom-out" || command == "navigate increment" || command == "navigate decrement") {
+            auto multiplier = command.section(' ', -1).toInt();
+            if (multiplier)
+                command = command.section(' ', 0, -2);
+            command += " " + QString::number(qMin(1000, count * qMax(multiplier, 1)));
+        }
+    }
     if (command.isEmpty())
         return false;
+    if (!m_keyboard_recording.isNull() && (command.startsWith("scroll-") || command.startsWith("zoom") || command == "tab-mute" || command == "tabs-toggle")) {
+        auto& macro = m_keyboard_macros[m_keyboard_recording];
+        if (macro.size() < 64)
+            macro.append(command);
+    }
+    if (command.startsWith("mode-caret") || command.startsWith("macro-") || command == "set-mark" || command == "jump-mark") {
+        if (!event.isAutoRepeat())
+            on_vim_browser_command(command);
+        return true;
+    }
     // Hints and insert mode must own the very next key, even within the same Qt event batch.
-    if (command == "hint" || command == "hint-tab" || command == "hint-background" || command == "mode-insert" || command.startsWith("scroll-")) {
+    if (command == "hint" || command.startsWith("hint-") || command == "mode-insert" || command == "mode-passthrough" || command.startsWith("scroll-")) {
         if (!event.isAutoRepeat() || command.startsWith("scroll-"))
             on_vim_browser_command(command);
         return true;
@@ -1058,10 +1200,65 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
 
 void WebContentView::start_keyboard_hints(KeyboardAction action)
 {
-    m_vim_hint_mode = action == KeyboardAction::Hint ? 'f' : action == KeyboardAction::HintTab ? 't' : 'b';
+    using enum KeyboardAction;
+    switch (action) {
+    case FirstInput:
+        m_vim_field_focus_pending = true;
+        update_vim_link_hints('a');
+        return;
+    case Hint:
+        m_vim_hint_mode = 'f';
+        break;
+    case HintTab:
+        m_vim_hint_mode = 't';
+        break;
+    case HintBackground:
+        m_vim_hint_mode = 'b';
+        break;
+    case HintHover:
+        m_vim_hint_mode = 'h';
+        break;
+    case HintInput:
+        m_vim_hint_mode = 'e';
+        break;
+    case HintImage:
+        m_vim_hint_mode = 'i';
+        break;
+    case HintImageTab:
+        m_vim_hint_mode = 'j';
+        break;
+    case HintWindow:
+        m_vim_hint_mode = 'w';
+        break;
+    case HintYank:
+        m_vim_hint_mode = 'y';
+        break;
+    case HintOpen:
+        m_vim_hint_mode = 'o';
+        break;
+    case HintOpenTab:
+        m_vim_hint_mode = 'q';
+        break;
+    case HintDownload:
+        m_vim_hint_mode = 'd';
+        break;
+    case HintRapid:
+        m_vim_hint_mode = 'r';
+        break;
+    case HintRapidWindow:
+        m_vim_hint_mode = 'z';
+        break;
+    default:
+        return;
+    }
     m_vim_hint_prefix = 0;
     update_vim_link_hints(m_vim_hint_mode);
     update_keyboard_mode_status();
+}
+
+void WebContentView::enter_keyboard_passthrough()
+{
+    m_keyboard_passthrough = true;
 }
 
 void WebContentView::enter_keyboard_insert_mode()
@@ -3186,7 +3383,7 @@ bool WebContentView::event(QEvent* event)
 
     if (event->type() == QEvent::ShortcutOverride) {
         auto* key_event = static_cast<QKeyEvent*>(event);
-        if (vim_page_routing_enabled() && !vim_editor_has_keys() && !m_vim_insert_mode) {
+        if (vim_page_routing_enabled() && !vim_editor_has_keys() && !m_vim_insert_mode && !m_keyboard_passthrough) {
             auto key = KeyboardBindings::key_text(*key_event);
             bool prefix = false;
             if (!key.isEmpty() && (!Application::the().keyboard_bindings().match(key, prefix).isEmpty() || prefix)) {
