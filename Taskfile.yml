@@ -16,7 +16,7 @@ tasks:
       - python3 Meta/keyboard-local.py test
 
   install:
-    desc: Build and replace the local app bundle, keeping a rollback copy
+    desc: Install in /Applications, keeping a rollback copy under Build
     cmds:
       - python3 Meta/keyboard-local.py install
 
@@ -24,3 +24,37 @@ tasks:
     desc: Open the installed Ladybird Keyboard app
     cmds:
       - python3 Meta/keyboard-local.py run
+
+  check:
+    desc: Compare the fork with official Ladybird releases
+    cmds:
+      - python3 Meta/keyboard-release.py check
+
+  candidate:
+    desc: Replay and test the committed patch series in a separate checkout (TAG required)
+    requires:
+      vars: [TAG]
+    env:
+      RELEASE_TAG: '{{.TAG}}'
+    cmds:
+      - python3 Meta/keyboard-release.py candidate "$RELEASE_TAG"
+
+  watch:
+    desc: Enable daily check-only release monitoring for this Mac user
+    cmds:
+      - python3 Meta/keyboard-watch.py start
+
+  unwatch:
+    desc: Disable daily release monitoring
+    cmds:
+      - python3 Meta/keyboard-watch.py stop
+
+  status:
+    desc: Display the last background release check
+    cmds:
+      - python3 Meta/keyboard-watch.py status
+
+  drift:
+    desc: Forecast committed patch conflicts against upstream master without changing the checkout
+    cmds:
+      - python3 Meta/keyboard-release.py drift

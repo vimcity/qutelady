@@ -1,6 +1,6 @@
 # Ladybird Keyboard on macOS
 
-Open the packaged `Build/Ladybird Keyboard.app` in Finder. Finder identifies the app as **Ladybird Keyboard**. A normal launch uses a separate profile under `LadybirdKeyboard/Profiles`. For a disposable session, launch the executable in `Contents/MacOS` with `--temporary-profile`. Passing `--no-keyboard-navigation` turns off the keyboard layer for that run.
+Open the packaged `/Applications/Ladybird Keyboard.app` in Finder. Finder identifies the app as **Ladybird Keyboard**. A normal launch uses a separate profile under `LadybirdKeyboard/Profiles`. For a disposable session, launch the executable in `Contents/MacOS` with `--temporary-profile`. Passing `--no-keyboard-navigation` turns off the keyboard layer for that run.
 
 Type `:help` and press Enter to search your active shortcuts by key or action. [See the full comparison](KeyboardCoverage.md) for differences from qutebrowser. Use physical Control on macOS. Numeric counts include `3j`, `50G`, `2J`, `3T`, and `2gm`.
 
@@ -61,13 +61,13 @@ Use `:tab-pin` to toggle pinning and `:tab-clone` to duplicate the current tab. 
 
 ## Build, install and launch
 
-Run these from the keyboard checkout with Go Task installed. Double-click `Build/Ladybird Keyboard.app` in Finder or run `task run`.
+Run these from the keyboard checkout with Go Task installed. Double-click `/Applications/Ladybird Keyboard.app` in Finder or run `task run`.
 
 | Command | Action |
 | --- | --- |
 | `task build` | Incrementally build the app under `Build/release` |
 | `task test` | Build and run keyboard, browser and content-filter checks |
-| `task install` | Build and replace the Finder app after signature and smoke checks. Keep the previous bundle beside it in a rollback directory |
+| `task install` | Build and replace the Finder app after signature and smoke checks. Keep the previous bundle in a rollback directory under `Build/` |
 | `task run` | Open the installed app through macOS |
 
 Quit Ladybird Keyboard before replacing it, then launch it again to use the new binary. To install in your own Applications folder, run `KEYBOARD_APP="$HOME/Applications/Ladybird Keyboard.app" task install`. Pass the same variable to `task run` to launch from there.
@@ -87,9 +87,15 @@ Press `wi` in normal mode to toggle the active tab’s inspector. It opens on th
 
 Use 1–6 for the DOM, stylesheets, layout, accessibility, stacking contexts and display list. The inspector reads the current document from Ladybird, refreshes after navigation and limits displayed snapshots to 1 MiB. Press `r` for changes made after load. Press `/` to search, Enter to select a result, `n` or `N` to continue, `j` or `k` to scroll, and Escape to return to the page. From search, Escape returns to the snapshot first. A detached inspector closes when its tab is hidden. Treat snapshots as private page data.
 
+### Console and resource timings
+
+Press `7` or run `:devtools console`. Enter executes the line as JavaScript in the current page. Only run code you trust. Escape moves to the output, `i` returns to the input and Clear removes the output. Navigation and closing the inspector clear the input and results. This is an evaluator with object previews. It does not stream page logs, pause at breakpoints or always distinguish exceptions from missing results. Disable remote DevTools before using it.
+
+Press `8` or run `:devtools resources`, then `r` to read up to 200 recent Resource Timing entries. These are page-reported timings. The view leaves out query strings and fragments from HTTP URLs and shows no request bodies or headers.
+
 ### Firefox client
 
-The local inspector is read-only. It opens no debugging port. For Ladybird’s separate Firefox DevTools client, install Firefox and run `:devtools firefox` on the desired tab. The client uses Ladybird’s dedicated Firefox profile. The available panels depend on Ladybird’s protocol support. `:devtools enable` starts just the server. `:devtools disable` shuts it down. Closing the snapshot inspector leaves the server alone.
+The native inspector and console open no debugging port. For Ladybird’s separate Firefox DevTools client, install Firefox and run `:devtools firefox` on the desired tab. The client uses Ladybird’s dedicated Firefox profile. The available panels depend on Ladybird’s protocol support. `:devtools enable` starts just the server. `:devtools disable` shuts it down. Closing the snapshot inspector leaves the server alone.
 
 Ladybird’s debugging server accepts unauthenticated connections on localhost. Other local processes can interact with browser tabs while it is enabled. Keep it off outside of debugging sessions.
 
@@ -161,7 +167,11 @@ Place an executable you trust in `userscripts/` beside `keyboard.json`, and ente
 
 ## Build and check updates
 
-Build from this checkout with `CMAKE_BUILD_PARALLEL_LEVEL=2 CARGO_BUILD_JOBS=2 python3 Meta/ladybird.py build -j 2 ladybird`. If CMake selected Homebrew Rust, set the cached RUST_CARGO and RUST_RUSTC paths to the results of `rustup which cargo` and `rustup which rustc` from this checkout, then resume the build. The candidate command below sets both paths automatically. Use `python3 Meta/keyboard-release.py check` to compare the local base with official releases. Use `python3 Meta/keyboard-release.py candidate 2026.50.1` with a reviewed release tag to replay the local series in a sibling worktree, build it and run the local hint fixture. Repeating a successful replay can resume a failed compilation. Inspect and resolve any cherry-pick conflict in the candidate worktree. Applications can be launched directly from each build directory.
+1. Run `task watch` once for daily release checks at login and every 24 hours. The per-user LaunchAgent runs a snapshot of the checker with Python in isolated mode. It compares Git tags and requests a macOS notification on a new release. It never fetches source, builds, or installs. Use `task status` to see the last result, `task check` for a fresh check and `task unwatch` to disable. Run `task watch` again after changing the checker or moving to another checkout (stop the old one first).
+2. Run `task drift` for an optional early warning. It fetches upstream master into a dedicated Git ref and tests the committed patch delta with Git merge-tree. Exit 1 flags predicted conflicts. It leaves your working tree alone. A clean result still needs a build.
+3. Review the release tag and changes. Commit local work, then run `task candidate TAG=2026.50.1` with the desired tag. This replays the linear patch series in a sibling worktree, builds with two jobs, and runs keyboard, hint and filter tests. The candidate shares build dependencies with the main checkout. A worktree does not sandbox build scripts.
+4. If cherry-picking stops, inspect `git status` in the candidate. Preserve upstream behavior, adapt or drop obsolete patches, then use `git cherry-pick --continue` and run `task test` there. Give special attention to Hub IPC signatures, renderer callbacks, input focus and profile separation. Review the range-diff and test with a temporary profile before promotion.
+5. Keep the old branch for rollback. In the accepted candidate, create a named branch for the new release, quit the old app and run `task install`. Use this checkout for future changes and move the release monitor to it. No background job promotes candidates.
 
 The focus, bookmark-popup and hint paths adapt Jarrett’s [Ladyboard source at 85a06de](https://github.com/kratss/ladyboard/tree/85a06dea19407f1012ff14106343518370854c70) to official Ladybird 2026.50.1. The command registry, customization, command bar and script launcher live in the Qt frontend.
 

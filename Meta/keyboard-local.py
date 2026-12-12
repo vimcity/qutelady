@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "Build/release"
 BROWSER = BUILD / "bin/Ladybird.app/Contents/MacOS/ladybird"
 BUNDLE_ID = "local.LadybirdKeyboard"
+DEFAULT_APP = Path("/Applications/Ladybird Keyboard.app")
+LSREGISTER = Path("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister")
 
 
 def run(*args, **kwargs):
@@ -59,7 +61,7 @@ def install(app):
         if app.exists():
             if app.is_symlink() or bundle_id(app) != BUNDLE_ID:
                 raise SystemExit(f"Destination changed during packaging: {app}")
-            rollback = Path(tempfile.mkdtemp(prefix="ladybird-rollback-", dir=app.parent))
+            rollback = Path(tempfile.mkdtemp(prefix="ladybird-rollback-", dir=ROOT / "Build"))
             previous = rollback / app.name
             shutil.copytree(app, previous, symlinks=True, copy_function=shutil.copy2)
             run("codesign", "--verify", "--deep", "--strict", previous)
@@ -71,6 +73,8 @@ def install(app):
         else:
             candidate.rename(app)
     print(f"Installed {app}")
+    if LSREGISTER.is_file():
+        run(LSREGISTER, "-f", app)
 
 
 def main():
@@ -80,7 +84,7 @@ def main():
     if sys.platform != "darwin":
         raise SystemExit("This Taskfile targets macOS")
     os.chdir(ROOT)
-    app = Path(os.environ.get("KEYBOARD_APP", str(ROOT / "Build/Ladybird Keyboard.app"))).expanduser().absolute()
+    app = Path(os.environ.get("KEYBOARD_APP", str(DEFAULT_APP))).expanduser().absolute()
     if args.operation == "run":
         if not app.is_dir() or bundle_id(app) != BUNDLE_ID:
             raise SystemExit(f"Ladybird Keyboard is missing at {app}. Run task install.")
