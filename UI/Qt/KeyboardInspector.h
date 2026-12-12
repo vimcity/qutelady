@@ -28,6 +28,7 @@ private:
     bool eventFilter(QObject*, QEvent*) override;
     void closeEvent(QCloseEvent*) override;
     void focus_page();
+    void evaluate(QString const&);
     void find(bool backwards);
     void display(QString const&);
 
@@ -37,6 +38,7 @@ private:
     QPlainTextEdit* m_text;
     QLabel* m_status;
     QLineEdit* m_search;
+    QLineEdit* m_console;
     QString m_position { "right" };
     QString m_prefix;
     QElapsedTimer m_timer;

@@ -39,6 +39,7 @@ KeyboardInspector::KeyboardInspector(Tab& tab, QSplitter& splitter)
     , m_text(new QPlainTextEdit(this))
     , m_status(new QLabel(this))
     , m_search(new NativeTextEditingLineEdit(this))
+    , m_console(new NativeTextEditingLineEdit(this))
 {
     hide();
     setObjectName("keyboardInspector");
@@ -56,6 +57,8 @@ KeyboardInspector::KeyboardInspector(Tab& tab, QSplitter& splitter)
     m_section->addItem(tr("Accessibility"), static_cast<int>(Info::AccessibilityTree));
     m_section->addItem(tr("Stacking"), static_cast<int>(Info::StackingContextTree));
     m_section->addItem(tr("Display list"), static_cast<int>(Info::DisplayList));
+    m_section->addItem(tr("Console"));
+    m_section->addItem(tr("Resource timing"));
     m_section->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_section->setMinimumContentsLength(5);
     tools->addWidget(m_section, 1);
@@ -71,10 +74,38 @@ KeyboardInspector::KeyboardInspector(Tab& tab, QSplitter& splitter)
     m_text->setLineWrapMode(QPlainTextEdit::NoWrap);
     m_text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     layout->addWidget(m_text, 1);
+    m_console->setObjectName("inspectorConsole");
+    m_console->setPlaceholderText(tr("JavaScript in this page • Enter to run"));
+    m_console->setMaxLength(16384);
+    m_console->hide();
+    layout->addWidget(m_console);
+    connect(m_console, &QLineEdit::returnPressed, this, [this] {
+        auto source = m_console->text();
+        if (source.trimmed().isEmpty() || m_console->isReadOnly())
+            return;
+        m_console->clear();
+        m_text->appendPlainText("> " + source);
+        evaluate(source);
+    });
     m_status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     layout->addWidget(m_status);
-    connect(m_section, &QComboBox::currentIndexChanged, this, [this] { refresh(); });
-    connect(reload, &QPushButton::clicked, this, [this] { refresh(); });
+    connect(m_section, &QComboBox::currentIndexChanged, this, [this, reload](int index) {
+        navigation_started();
+        m_text->setMaximumBlockCount(index == 6 ? 500 : 0);
+        m_console->setVisible(index == 6);
+        reload->setText(index == 6 ? tr("Clear") : tr("Refresh"));
+        refresh();
+        if (index == 6)
+            m_console->setFocus();
+    });
+    connect(reload, &QPushButton::clicked, this, [this] {
+        if (m_section->currentIndex() == 6)
+            m_text->clear();
+        else if (m_section->currentIndex() == 7)
+            evaluate({});
+        else
+            refresh();
+    });
     connect(dismiss, &QPushButton::clicked, this, &QWidget::close);
     connect(m_search, &QLineEdit::returnPressed, this, [this] {
         find(false);
@@ -121,12 +152,19 @@ void KeyboardInspector::command(QString const& position)
         }
         return;
     }
+    if (position == "console" || position == "resources") {
+        command(m_position);
+        m_section->setCurrentIndex(position == "console" ? 6 : 7);
+        if (position == "console")
+            m_console->setFocus();
+        return;
+    }
     if (!position.isEmpty() && position != "focus")
         m_position = position;
     auto const& theme = Theme::keyboard_theme();
     if (theme.active()) {
         setStyleSheet(QString("QWidget#keyboardInspector { background: %1; } QLabel { color: %2; }"
-                               "QPlainTextEdit, QLineEdit { border: none; padding: 4px; background: %3; color: %2; selection-background-color: %4; selection-color: %5; }")
+                              "QPlainTextEdit, QLineEdit { border: none; padding: 4px; background: %3; color: %2; selection-background-color: %4; selection-color: %5; }")
                 .arg(theme.color("toolbar.bg").name(), theme.color("completion.fg").name(), theme.color("completion.even.bg").name(), theme.color("tabs.selected.bg").name(), theme.color("tabs.selected.fg").name()));
         auto font = QFont(theme.family);
         font.setPixelSize(theme.tabs_size);
@@ -170,14 +208,55 @@ void KeyboardInspector::navigation_started()
 {
     ++m_generation;
     m_refresh_again = false;
+    m_console->clear();
+    m_console->setReadOnly(false);
+    m_search->clear();
     m_text->clear();
     m_status->setText(tr("Waiting for page"));
+}
+
+void KeyboardInspector::evaluate(QString const& input)
+{
+    if (m_console->isReadOnly())
+        return;
+    bool resources = m_section->currentIndex() == 7;
+    // Run only on explicit user input. Resource Timing is page-provided data.
+    auto source = resources ? QString::fromLatin1(R"js((() => {
+        const entries = performance.getEntriesByType("resource").slice(-200);
+        return "Duration  Type  Resource\n" + (entries.map(e => {
+            const url = new URL(e.name);
+            const name = ["http:", "https:"].includes(url.protocol) ? url.origin + url.pathname : url.protocol;
+            return Math.round(e.duration) + " ms  " + e.initiatorType + "  " + name;
+        }).join("\n") || "No resource entries");
+    })())js")
+                            : input;
+    m_console->setReadOnly(true);
+    m_status->setText(tr("Running…"));
+    auto finish = [panel = QPointer { this }, generation = m_generation, resources](QString const& result) {
+        if (!panel || generation != panel->m_generation)
+            return;
+        panel->m_console->setReadOnly(false);
+        if (resources)
+            panel->m_text->setPlainText(result);
+        else
+            panel->m_text->appendPlainText(result);
+        panel->m_status->setText(resources ? tr("Page timings   r refresh") : tr("i input   Esc output   q close"));
+    };
+    m_tab.view().evaluate_console(ak_string_from_qstring(source))->when_resolved([finish](String& text) {
+                                                                     finish(qstring_from_ak_string(text));
+                                                                 })
+        .when_rejected([finish](Error const&) { finish(tr("No result. The page may have navigated or thrown an exception.")); });
 }
 
 void KeyboardInspector::refresh()
 {
     if (!isVisible())
         return;
+    if (m_section->currentIndex() >= 6) {
+        if (!m_console->isReadOnly())
+            m_status->setText(m_section->currentIndex() == 6 ? tr("i input   Esc output   q close") : tr("Press r to read page resource timings"));
+        return;
+    }
     ++m_generation;
     m_text->clear();
     m_status->setText(tr("Reading page…"));
@@ -206,7 +285,7 @@ void KeyboardInspector::refresh()
 void KeyboardInspector::display(QString const& text)
 {
     m_text->setPlainText(text.isEmpty() ? tr("No entries") : text);
-    m_status->setText(tr("Snapshot   1–6 views   r refresh   Esc page   q close"));
+    m_status->setText(tr("Snapshot   1–8 views   r refresh   Esc page   q close"));
 }
 
 void KeyboardInspector::find(bool backwards)
@@ -229,7 +308,7 @@ bool KeyboardInspector::eventFilter(QObject* object, QEvent* event)
     auto& key = *static_cast<QKeyEvent*>(event);
     if (key.key() == Qt::Key_Escape) {
         m_prefix.clear();
-        if (object == m_search)
+        if (object == m_search || object == m_console)
             m_text->setFocus();
         else
             focus_page();
@@ -258,8 +337,13 @@ bool KeyboardInspector::eventFilter(QObject* object, QEvent* event)
             return false;
     } else if (stroke == "q") {
         close();
+    } else if (stroke == "i" && m_section->currentIndex() == 6) {
+        m_console->setFocus();
     } else if (stroke == "r") {
-        refresh();
+        if (m_section->currentIndex() == 7)
+            evaluate({});
+        else
+            refresh();
     } else if (stroke == "/") {
         m_search->setFocus();
         m_search->selectAll();
@@ -268,7 +352,7 @@ bool KeyboardInspector::eventFilter(QObject* object, QEvent* event)
     } else if (stroke == "j" || stroke == "k") {
         auto* bar = m_text->verticalScrollBar();
         bar->setValue(bar->value() + (stroke == "j" ? 1 : -1));
-    } else if (stroke.size() == 1 && stroke.front() >= '1' && stroke.front() <= '6') {
+    } else if (stroke.size() == 1 && stroke.front() >= '1' && stroke.front() <= '8') {
         m_section->setCurrentIndex(stroke.front().digitValue() - 1);
     } else {
         return false;

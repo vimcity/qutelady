@@ -215,6 +215,22 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         if (section == 2 && !snapshot->toPlainText().contains("4000"))
             return Error::from_string_literal("Stylesheet inspector missed the fixture rule");
     }
+    key(*snapshot, Qt::Key_7, "7");
+    auto* console = initial->findChild<QLineEdit*>("inspectorConsole");
+    if (!console || !console->hasFocus())
+        return Error::from_string_literal("Console missing keyboard focus");
+    console->setText("document.location.pathname.endsWith('home.html') ? 6 * 7 : 0");
+    key(*console, Qt::Key_Return);
+    if (!QTest::qWaitFor([&] { return snapshot->toPlainText().endsWith("42"); }, 10000))
+        return Error::from_string_literal("Console missed the page evaluation result");
+    key(*console, Qt::Key_Escape);
+    if (!snapshot->hasFocus())
+        return Error::from_string_literal("Console escape failed");
+    key(*snapshot, Qt::Key_8, "8");
+    key(*snapshot, Qt::Key_R, "r");
+    if (!QTest::qWaitFor([&] { return snapshot->toPlainText().startsWith("Duration  Type  Resource"); }, 10000) || app->devtools_port().has_value())
+        return Error::from_string_literal("Resource timing failed or opened a debug server");
+    outln("PASS page JavaScript console and resource timings without a debug server");
     key(*snapshot, Qt::Key_1, "1");
     key(*snapshot, Qt::Key_R, "r");
     if (!QTest::qWaitFor([&] { return snapshot->toPlainText().contains("form.html"); }, 4000))

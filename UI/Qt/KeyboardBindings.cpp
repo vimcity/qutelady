@@ -257,7 +257,7 @@ QStringList KeyboardBindings::names()
         result.append(QString::fromLatin1(definition.name));
     result.append("run");
     result.append("devtools-focus");
-    for (auto position : { "left", "right", "top", "bottom", "window", "close", "firefox", "enable", "disable" })
+    for (auto position : { "left", "right", "top", "bottom", "window", "close", "console", "resources", "firefox", "enable", "disable" })
         result.append("devtools " + QString::fromLatin1(position));
     result.append("theme qute");
     result.append("theme frappe");
