@@ -185,6 +185,28 @@ Changes are saved in `page-themes.json` beside `keyboard.json`. The key `*` sele
 
 The screen stylesheets focus on the page canvas and reading areas. They preserve site controls and avoid painting every text element. GitHub uses its own dark theme variables where available, while Google keeps its search controls and link colors. For a site with a conflicting theme, use `:site-theme off`. They leave image and video pixels alone. Custom widgets, embedded frames and sites with their own CSS may keep some original colors. The browser does not download user scripts or external styles for this feature.
 
+### Reuse styles from Stylus
+
+1. In a browser that runs [Stylus](https://github.com/openstyles/stylus), configure the desired styles. Use the manager's compatibility export (Shift-click Export in versions that support it). The [exporter](https://github.com/openstyles/stylus/blob/master/src/manage/import-export.js) can omit compiled CSS from ordinary backups.
+2. Put the JSON array in `stylus.json` beside `keyboard.json`. Keep only trusted style entries with nonempty `sections[].code`. You can omit the settings object and unrelated styles. Use a regular file up to 8 MiB.
+3. Visit a matching page and run `:site-theme stylus`. This opts in only that exact hostname across HTTP and HTTPS. Repeat on each desired host. Private windows skip imported CSS.
+4. Replace the file and press `,r` to reload. Use `:site-theme off` for original colors or `:site-theme inherit` to resume the global setting. Remove the overrides before deleting the file to avoid a missing-file warning.
+
+This reads a snapshot of compiled CSS. It does not run an extension, compile UserCSS, fetch updates, or execute JavaScript from the export. Enabled styles match by domain (including subdomains), exact URL or URL prefix. Shared unscoped sections are included only within a matched style. Standalone global styles, regex-only rules, and styles with inclusion, exclusion or color-scheme overrides are skipped. Styles are combined in file order. The renderer uses one page-wide user sheet, so embedded content may also be affected. This differs from per-frame extension matching.
+
+Only use styles you trust. CSS can hide important controls and trigger network requests for resources. Avoid imports on sensitive sites. To try a minimal local style on example.org, save this array and use the steps above.
+
+```json
+[
+  {
+    "enabled": true,
+    "sections": [
+      { "domains": ["example.org"], "code": "body { background: #20252b !important; color: #e0e4ea !important; }" }
+    ]
+  }
+]
+```
+
 ## Change bindings
 
 For the local development build, the default config is `~/Library/Preferences/LadybirdKeyboard/Profiles/developer/keyboard.json`. With `--profile-path=/absolute/path`, it is `/absolute/path/config/keyboard.json`. When `XDG_CONFIG_HOME` is set, it replaces `~/Library/Preferences`. JSON uses the Qt parser bundled with the browser.

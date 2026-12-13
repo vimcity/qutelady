@@ -9,6 +9,7 @@
 #include <QLockFile>
 #include <QSaveFile>
 #include <UI/Qt/KeyboardPageStyle.h>
+#include <UI/Qt/KeyboardStylus.h>
 
 namespace Ladybird::KeyboardPageStyle {
 
@@ -33,6 +34,7 @@ static constexpr Palette palettes[] = {
 };
 
 static QJsonObject settings;
+static KeyboardStylus stylus;
 
 QStringList presets(bool site)
 {
@@ -41,7 +43,7 @@ QStringList presets(bool site)
         names << palette.name;
     names << "auto" << "off";
     if (site)
-        names << "inherit";
+        names << "stylus" << "inherit";
     return names;
 }
 
@@ -72,7 +74,9 @@ static QString read(QString const& path, QJsonObject& result)
     auto names = presets(false);
     result = document.object();
     for (auto it = result.constBegin(); it != result.constEnd(); ++it) {
-        if (it.key().isEmpty() || !names.contains(it.value().toString()))
+        auto preset = it.value().toString();
+        bool site_import = it.key() != "*" && preset == "stylus";
+        if (it.key().isEmpty() || (!site_import && !names.contains(preset)))
             return "Invalid entry in page-themes.json";
     }
     return {};
@@ -82,8 +86,17 @@ QString load(QString const& config)
 {
     QJsonObject next;
     auto error = read(path_for(config), next);
-    if (error.isEmpty())
-        settings = next;
+    if (!error.isEmpty())
+        return error;
+    KeyboardStylus imported;
+    for (auto const& value : next) {
+        if (value.toString() == "stylus") {
+            error = imported.load(config);
+            break;
+        }
+    }
+    settings = next;
+    stylus = std::move(imported);
     return error;
 }
 
@@ -94,6 +107,13 @@ QString save(QString const& config, QString const& preset, QUrl const& site)
         return "Site themes need an HTTP or HTTPS page";
     if (!presets(!site.isEmpty()).contains(preset))
         return "Unknown page theme";
+    KeyboardStylus imported;
+    if (preset == "stylus") {
+        if (auto error = imported.load(config); !error.isEmpty())
+            return error;
+        if (imported.css(site).isEmpty())
+            return "No matching CSS in stylus.json. Use a compatibility export.";
+    }
     auto path = path_for(config);
     QLockFile lock(path + ".lock");
     if (!lock.tryLock(0))
@@ -112,6 +132,8 @@ QString save(QString const& config, QString const& preset, QUrl const& site)
         || file.write(data) != data.size() || !file.commit())
         return "Cannot save page-themes.json";
     settings = next;
+    if (preset == "stylus")
+        stylus = std::move(imported);
     return {};
 }
 
@@ -121,12 +143,14 @@ bool automatic(QUrl const& url)
     return !key.isEmpty() && settings.value(key).toString(settings.value("*").toString()) == "auto";
 }
 
-QString css(QUrl const& url, bool dark_canvas)
+QString css(QUrl const& url, bool dark_canvas, bool allow_imports)
 {
     auto key = host(url);
     if (key.isEmpty())
         return {};
     auto name = settings.value(key).toString(settings.value("*").toString());
+    if (name == "stylus")
+        return allow_imports ? stylus.css(url) : QString {};
     if (name == "auto") {
         if (!dark_canvas)
             return {};

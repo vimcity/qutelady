@@ -241,7 +241,7 @@ void Tab::apply_page_theme(QUrl const& target, bool new_document)
     m_canvas_softened = false;
     m_auto_page_theme = automatic;
     // Clear any previous page's override before measuring the new document.
-    send_page_style(KeyboardPageStyle::css(target));
+    send_page_style(KeyboardPageStyle::css(target, false, m_window->is_private() == WebView::IsPrivate::No));
     if (automatic && !new_document && m_dark_canvas)
         m_canvas_timer->start();
 }

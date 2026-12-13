@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <UI/Qt/KeyboardBindings.h>
+#include <UI/Qt/KeyboardStylus.h>
 
 TEST_CASE(keyboard_bindings_reload_atomically)
 {
@@ -285,4 +286,34 @@ TEST_CASE(keyboard_qutebrowser_normal_map)
         EXPECT(!prefix);
         EXPECT(Ladybird::KeyboardBindings::parse(it.value()).has_value());
     }
+}
+
+TEST_CASE(keyboard_stylus_compiled_sections)
+{
+    QTemporaryDir dir;
+    VERIFY(dir.isValid());
+    auto config = dir.filePath("keyboard.json");
+    QFile file(dir.filePath("stylus.json"));
+    VERIFY(file.open(QIODevice::WriteOnly));
+    file.write(R"json([
+        {"enabled":true,"sections":[
+            {"domains":["example.org"],"code":"domain"},
+            {"urls":["https://example.org/page"],"code":"exact"},
+            {"urlPrefixes":["https://example.org/docs/"],"code":"prefix"},
+            {"regexps":[".*"],"code":"regex"},
+            {"domains":"bad","code":"malformed"}
+        ]},
+        {"enabled":true,"sourceCode":"unused","sections":[{"code":""}]}
+    ])json");
+    file.close();
+    Ladybird::KeyboardStylus styles;
+    EXPECT(styles.load(config).isEmpty());
+    EXPECT(styles.css(QUrl("https://example.org/page#section")) == "domain\nexact\n");
+    EXPECT(styles.css(QUrl("https://example.org/docs/intro")) == "domain\nprefix\n");
+    EXPECT(styles.css(QUrl("https://sub.example.org/page")) == "domain\n");
+    EXPECT(styles.css(QUrl("https://badexample.org/")).isEmpty());
+    EXPECT(styles.css(QUrl("file://example.org/page")).isEmpty());
+    VERIFY(file.rename(dir.filePath("other.json")));
+    VERIFY(file.link(dir.filePath("stylus.json")));
+    EXPECT(!styles.load(config).isEmpty());
 }

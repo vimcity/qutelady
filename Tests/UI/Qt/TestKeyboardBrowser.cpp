@@ -1106,6 +1106,34 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     set_theme("page-theme off");
     if (!themed("rgb(255, 255, 255)"))
         return Error::from_string_literal("Disabling global page theme failed");
+    auto export_path = config.filePath("stylus.json");
+    if (!write_page(export_path, R"json([
+        {"settings":{}},
+        {"enabled":true,"sections":[{"code":"body {--tone:#233445}"},
+            {"domains":["127.0.0.1"],"code":"body {background-color:var(--tone) !important}"},
+            {"regexps":[".*"],"code":"unexpected"},
+            {"domains":["127.0.0.10"],"code":"unexpected"}]},
+        {"enabled":true,"sections":[{"code":"unexpected"}]},
+        {"enabled":false,"sections":[{"domains":["127.0.0.1"],"code":"unexpected"}]},
+        {"enabled":true,"exclusions":["*"],"sections":[{"domains":["127.0.0.1"],"code":"unexpected"}]}
+    ])json"))
+        return Error::from_string_literal("Could not stage the Stylus fixture");
+    set_theme("site-theme stylus");
+    if (!themed("rgb(35, 52, 69)") || Ladybird::KeyboardPageStyle::css(local).contains("unexpected")
+        || !Ladybird::KeyboardPageStyle::css(local, false, false).isEmpty()
+        || !Ladybird::KeyboardPageStyle::css(QUrl("https://example.org")).isEmpty())
+        return Error::from_string_literal("Stylus section targeting failed");
+    if (!write_page(export_path, R"([{"enabled":true,"sections":[{"domains":["127.0.0.1"],"code":"body {background-color:#334455 !important}"}]}])"))
+        return Error::from_string_literal("Could not replace Stylus fixture");
+    set_theme("config-reload");
+    if (!themed("rgb(51, 68, 85)"))
+        return Error::from_string_literal("Stylus reload failed");
+    QFile::remove(export_path);
+    set_theme("config-reload");
+    if (!themed("rgb(255, 255, 255)"))
+        return Error::from_string_literal("Missing export retained stale CSS");
+    set_theme("site-theme inherit");
+    outln("PASS opt-in Stylus sections, scope, reload and removal");
     set_theme("page-theme auto");
     for (auto const& [path, expected] : std::initializer_list<std::pair<QString, QString>> {
              { "/black", "rgb(20, 24, 28)" },
