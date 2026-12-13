@@ -1,6 +1,6 @@
-# Ladybird Keyboard on macOS
+# qutelady on macOS and Linux
 
-Open the packaged `/Applications/Ladybird Keyboard.app` in Finder. Finder identifies the app as **Ladybird Keyboard**. A normal launch uses a separate profile under `LadybirdKeyboard/Profiles`. For a disposable session, launch the executable in `Contents/MacOS` with `--temporary-profile`. Passing `--no-keyboard-navigation` turns off the keyboard layer for that run.
+On macOS, open the packaged `/Applications/qutelady.app` in Finder. Finder identifies the app as **qutelady**. A normal launch uses a separate profile under `LadybirdKeyboard/Profiles`. For a disposable session, launch the executable in `Contents/MacOS` with `--temporary-profile`. Passing `--no-keyboard-navigation` turns off the keyboard layer for that run.
 
 The default horizontal layout shows only the page and a bottom line with the keyboard mode and site origin. A compact tab strip appears with two or more tabs. Drag the status line to move the window. Press `,c` or right-click the status line and choose **Toggle Browser Controls** to show the toolbar and window buttons in this window. Repeat to hide them. Command-L opens the address prompt at the bottom in minimal mode. Vertical layouts keep Ladybird’s sidebar controls.
 
@@ -64,16 +64,18 @@ Use `:tab-pin` to toggle pinning and `:tab-clone` to duplicate the current tab. 
 
 ## Build, install and launch
 
-Run these from the keyboard checkout with Go Task installed. Double-click `/Applications/Ladybird Keyboard.app` in Finder or run `task run`.
+Install Go Task and the [upstream build prerequisites](BuildInstructionsLadybird.md). Use the Qt frontend and rustup. Linux smoke tests also need xvfb-run and xauth. Run these commands from the project root.
 
 | Command | Action |
 | --- | --- |
 | `task build` | Incrementally build the app under `Build/release` |
 | `task test` | Build and run keyboard, browser and content-filter checks |
-| `task install` | Build and replace the Finder app after signature and smoke checks. Keep the previous bundle in a rollback directory under `Build/` |
-| `task run` | Open the installed app through macOS |
+| `task install` | On Linux, stage a per-user runtime and switch the current symlink after a smoke test. On macOS, build and replace the Finder app after signature and smoke checks. Keep the previous bundle in a rollback directory under `Build/` |
+| `task run` | Open the installed app |
 
-Quit Ladybird Keyboard before replacing it, then launch it again to use the new binary. To install in your own Applications folder, run `KEYBOARD_APP="$HOME/Applications/Ladybird Keyboard.app" task install`. Pass the same variable to `task run` to launch from there.
+On Linux, the installer creates `~/.local/bin/qutelady` and an application entry under `$XDG_DATA_HOME/applications` (default `~/.local/share/applications`). Old releases stay under `~/.local/opt/qutelady`. The installer has been tested with a stand-in runtime. A full Linux build and browser smoke test are still pending.
+
+On macOS, quit qutelady before replacing it, then launch it again to use the new binary. To install in your own Applications folder, run `KEYBOARD_APP="$HOME/Applications/qutelady.app" task install`. Pass the same variable to `task run` to launch from there.
 
 ## Developer tools
 
@@ -103,6 +105,8 @@ The native inspector and console open no debugging port. For Ladybird’s separa
 Ladybird’s debugging server accepts unauthenticated connections on localhost. Other local processes can interact with browser tabs while it is enabled. Keep it off outside of debugging sessions.
 
 ## Customize the interface
+
+Use `:theme matte` for system fonts, graphite tabs, a periwinkle selection and a bordered command palette. Set `"ui.radius": 0` in theme.json for square controls. The supported range is 0 to 10. Explicit font and padding settings override preset defaults.
 
 Run `:theme qute` for the purple tab strip and blue selected tab from the personal qutebrowser setup, `:theme frappe` for Catppuccin Frappé or `:theme native` to return to Ladybird's own appearance. These commands change the current profile immediately and save the preset. A profile without a theme file starts with native styling. The compact tab height stays fixed. Private windows retain their distinct toolbar and tabs. System high contrast takes precedence.
 
@@ -178,7 +182,7 @@ Place an executable you trust in `userscripts/` beside `keyboard.json`, and ente
 
 ## Build and check updates
 
-1. Run `task watch` once for daily release checks at login and every 24 hours. The per-user LaunchAgent runs a snapshot of the checker with Python in isolated mode. It compares Git tags and requests a macOS notification on a new release. It never fetches source, builds, or installs. Use `task status` to see the last result, `task check` for a fresh check and `task unwatch` to disable. Run `task watch` again after changing the checker or moving to another checkout (stop the old one first).
+1. On Linux run `task check` manually. On macOS run `task watch` once for daily release checks at login and every 24 hours. The per-user LaunchAgent runs a snapshot of the checker with Python in isolated mode. It compares Git tags and requests a macOS notification on a new release. It never fetches source, builds, or installs. Use `task status` to see the last result, `task check` for a fresh check and `task unwatch` to disable. Run `task watch` again after changing the checker or moving to another checkout (stop the old one first).
 2. Run `task drift` for an optional early warning. It fetches upstream master into a dedicated Git ref and tests the committed patch delta with Git merge-tree. Exit 1 flags predicted conflicts. It leaves your working tree alone. A clean result still needs a build.
 3. Review the release tag and changes. Commit local work, then run `task candidate TAG=2026.50.1` with the desired tag. This replays the linear patch series in a sibling worktree, builds with two jobs, and runs keyboard, hint and filter tests. The candidate shares build dependencies with the main checkout. A worktree does not sandbox build scripts.
 4. If cherry-picking stops, inspect `git status` in the candidate. Preserve upstream behavior, adapt or drop obsolete patches, then use `git cherry-pick --continue` and run `task test` there. Give special attention to Hub IPC signatures, renderer callbacks, input focus and profile separation. Review the range-diff and test with a temporary profile before promotion.

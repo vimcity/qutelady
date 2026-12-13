@@ -16,12 +16,12 @@ tasks:
       - python3 Meta/keyboard-local.py test
 
   install:
-    desc: Install in /Applications, keeping a rollback copy under Build
+    desc: Install qutelady on macOS or Linux and retain the previous version
     cmds:
       - python3 Meta/keyboard-local.py install
 
   run:
-    desc: Open the installed Ladybird Keyboard app
+    desc: Open the installed qutelady app
     cmds:
       - python3 Meta/keyboard-local.py run
 

@@ -1,3 +1,23 @@
+# qutelady
+
+An unofficial keyboard-first browser built on Ladybird 2026.50.1. The Qt frontend adds modal navigation, hints, a command palette, configurable bindings, themes and session recovery. This repository retains upstream history.
+
+![Compact matte tabs](Documentation/Images/qutelady-matte-tabs.png)
+
+![Matte command palette](Documentation/Images/qutelady-matte-palette.png)
+
+Start with the [build and keyboard guide](Documentation/KeyboardBrowsing.md). Run `task test`, `task install` and `task run`. Type `:help` to explore bindings and `:theme matte` for the look above. macOS is the tested platform. Linux uses the same Qt frontend and has experimental installation support.
+
+This build depends on manual updates. Use `task check` to find releases and review and test each upgrade before installing it. Only run userscripts you trust with the current page URL.
+
+### Credits
+
+Built on [Ladybird](https://github.com/LadybirdBrowser/ladybird) with keyboard conventions from [qutebrowser](https://qutebrowser.org/). The initial patch adapted hint IPC, focus ordering, input method handling and bookmark popup routing from Jarrett’s [Ladyboard](https://github.com/kratss/ladyboard/tree/85a06dea19407f1012ff14106343518370854c70). See the [license](LICENSE) and [initial adaptation](https://github.com/vimcity/qutelady/commit/87ac5e30db6).
+
+---
+
+## Upstream README
+
 # Ladybird
 
 [Ladybird](https://ladybird.org) is a truly independent web browser, using a novel engine based on web standards.
