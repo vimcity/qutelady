@@ -205,7 +205,12 @@ signals:
 
 private:
     void create_tab_shell();
-    void apply_page_theme(QUrl const&);
+    void apply_page_theme(QUrl const&, bool new_document = false);
+    void send_page_style(QString const&);
+    QTimer* m_canvas_timer { nullptr };
+    bool m_auto_page_theme { false };
+    bool m_canvas_softened { false };
+    bool m_dark_canvas { false };
     void initialize_keyboard_controls(QBoxLayout&);
     void execute_keyboard_command(QString const&);
     void show_keyboard_prompt(QString const&);

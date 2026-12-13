@@ -39,7 +39,7 @@ QStringList presets(bool site)
     QStringList names;
     for (auto const& palette : palettes)
         names << palette.name;
-    names << "off";
+    names << "auto" << "off";
     if (site)
         names << "inherit";
     return names;
@@ -115,12 +115,24 @@ QString save(QString const& config, QString const& preset, QUrl const& site)
     return {};
 }
 
-QString css(QUrl const& url)
+bool automatic(QUrl const& url)
+{
+    auto key = host(url);
+    return !key.isEmpty() && settings.value(key).toString(settings.value("*").toString()) == "auto";
+}
+
+QString css(QUrl const& url, bool dark_canvas)
 {
     auto key = host(url);
     if (key.isEmpty())
         return {};
     auto name = settings.value(key).toString(settings.value("*").toString());
+    if (name == "auto") {
+        if (!dark_canvas)
+            return {};
+        // Lift only the canvas. Preserve authored text, controls and branded surfaces.
+        return QString("@media screen and (forced-colors: none) { html, body { background-color: #303446 !important; } }");
+    }
     for (auto const& p : palettes) {
         if (name != p.name)
             continue;

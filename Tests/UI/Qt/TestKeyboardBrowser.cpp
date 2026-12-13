@@ -626,21 +626,36 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             return Error::from_string_literal("Floating palette layout or selection failed");
         if (!rows->viewport()->rect().contains(rows->visualItemRect(rows->item(rows->count() - 1))))
             return Error::from_string_literal("Floating tab list clips its last row");
-        auto check_opaque_content = [&] {
+        auto check_material = [&] {
             auto image = panel->grab().toImage();
             auto inset = qRound(10 * image.devicePixelRatio());
             if (image.isNull() || image.width() <= 2 * inset || image.height() <= 2 * inset)
                 return false;
-            for (int y = inset; y < image.height() - inset; ++y) {
-                for (int x = inset; x < image.width() - inset; ++x) {
-                    if (qAlpha(image.pixel(x, y)) != 255)
-                        return false;
+            bool glass = panel->property("quteladyNativeGlass").toBool();
+            // Sample the input, the selected row and the remaining list below it.
+            // The background must transmit the material while the text stays solid.
+            for (auto* widget : { static_cast<QWidget*>(editor), static_cast<QWidget*>(rows) }) {
+                auto rect = widget->geometry();
+                int translucent = 0;
+                int opaque = 0;
+                for (int y = rect.top() + 2; y < rect.bottom() - 2; ++y) {
+                    if (y * image.devicePixelRatio() >= image.height() - inset)
+                        break;
+                    for (int x = rect.left() + 4; x < rect.right() - 4; ++x) {
+                        auto alpha = qAlpha(image.pixel(qRound(x * image.devicePixelRatio()), qRound(y * image.devicePixelRatio())));
+                        if (alpha < 230)
+                            ++translucent;
+                        if (alpha >= 250)
+                            ++opaque;
+                    }
                 }
+                if (glass ? (translucent < 100 || (widget == editor && !opaque)) : translucent != 0)
+                    return false;
             }
             return true;
         };
-        if (!check_opaque_content())
-            return Error::from_string_literal("Backdrop visible through picker text or icons");
+        if (!check_material())
+            return Error::from_string_literal("Wrong omnibar material or missing opaque text");
         if (auto output = qEnvironmentVariable("KEYBOARD_THEME_PREVIEW"); !output.isEmpty()) {
             if (!panel->grab().save(output + "-" + mode + "-tabs-picker.png"))
                 return Error::from_string_literal("Could not save picker preview");
@@ -671,7 +686,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         auto position = panel->geometry();
         editor->setText("open rare-unused-test-address2");
         QTest::qWait(160);
-        if (!check_opaque_content() || !editor->hasFocus() || !rows->isVisible() || panel->geometry() != position)
+        if (!check_material() || !editor->hasFocus() || !rows->isVisible() || panel->geometry() != position)
             return Error::from_string_literal("Floating address input jumped while typing");
         key(*editor, Qt::Key_Escape);
         if (panel->isVisible() || !first->view().hasFocus())
@@ -970,9 +985,10 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
         while (auto* socket = server.nextPendingConnection()) {
             QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket] {
-                socket->readAll();
-                socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n"
-                              "<style>body{background-color:white!important}</style><body>Read me"
+                auto request = socket->readAll();
+                auto background = request.startsWith("GET /black ") ? "#000000" : request.startsWith("GET /letterboxd ") ? "#14181c" : request.startsWith("GET /near ") ? "#13171b" : "white";
+                socket->write(QByteArray("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n"
+                              "<style>body{background-color:") + background + "!important}</style><body>Read me"
                               "<textarea style='background:transparent'></textarea>"
                               "<a href='#' role='button' style='color:rgb(15,25,35);background:white'>Sign in</a>"
                               "<script>setInterval(()=>{const style=s=>getComputedStyle(document.querySelector(s));"
@@ -1039,6 +1055,25 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     set_theme("page-theme off");
     if (!themed("rgb(255, 255, 255)"))
         return Error::from_string_literal("Disabling global page theme failed");
+    set_theme("page-theme auto");
+    for (auto const& [path, expected] : std::initializer_list<std::pair<QString, QString>> {
+             { "/black", "rgb(48, 52, 70)" },
+             { "/letterboxd", "rgb(20, 24, 28)" },
+             { "/near", "rgb(48, 52, 70)" },
+             { "/", "rgb(255, 255, 255)" },
+         }) {
+        auto target = local.resolved(QUrl(path));
+        extra.current_tab()->navigate(*ak_url_from_qurl(target));
+        if (!QTest::qWaitFor([&] { return extra.current_tab()->url() == *ak_url_from_qurl(target) && !extra.current_tab()->is_loading(); }, 5000))
+            return Error::from_string_literal("Automatic theme navigation failed");
+        QTest::qWait(450);
+        if (extra.current_tab()->title() != expected) {
+            warnln("Automatic page {} got {}", ak_byte_string_from_qstring(path), ak_byte_string_from_qstring(extra.current_tab()->title()));
+            return Error::from_string_literal("Automatic theme threshold failed");
+        }
+    }
+    set_theme("page-theme off");
+    outln("PASS automatic theme on black and near-black, excluding Letterboxd and white");
     extra.current_tab()->navigate(*private_url);
     if (!themed("Home"))
         return Error::from_string_literal("Could not leave page theme fixture");

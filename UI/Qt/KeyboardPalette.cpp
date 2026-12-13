@@ -235,32 +235,22 @@ public:
         auto ink = theme.active() ? theme.color("completion.fg") : palette().color(QPalette::Text);
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
+        // Composite the native material once, beneath the Qt editor and results. Replacing
+        // the backing pixels on repaint prevents tint buildup and ghosted characters.
+        bool frosted = glass && property("quteladyNativeGlass").toBool();
         QLinearGradient surface(0, 0, 0, height());
-        auto top = base.lighter(glass ? 145 : 118);
-        if (glass) {
-            auto tint = theme.active() ? theme.color("statusbar.insert.bg") : palette().color(QPalette::Highlight);
-            top = QColor::fromRgbF(top.redF() * .78 + tint.redF() * .22, top.greenF() * .78 + tint.greenF() * .22, top.blueF() * .78 + tint.blueF() * .22);
-            surface.setFinalStop(width() * .6, height());
+        if (frosted) {
+            painter.setCompositionMode(QPainter::CompositionMode_Source);
+            surface.setColorAt(0, QColor(65, 70, 94, 146));
+            surface.setColorAt(1, QColor(53, 58, 81, 158));
+        } else {
+            surface.setColorAt(0, base.lighter(118));
+            surface.setColorAt(1, base);
         }
-        auto bounds = QRectF(rect()).adjusted(.5, .5, -.5, -.5);
-        if (glass) {
-            // Expose the backdrop only at the edge. An opaque interior also erases
-            // the previous frame when a translucent native surface is repainted.
-            QLinearGradient rim(0, 0, width() * .65, height());
-            rim.setColorAt(0, QColor(231, 225, 255, 118));
-            rim.setColorAt(.5, QColor(189, 178, 235, 32));
-            rim.setColorAt(1, QColor(219, 213, 255, 77));
-            painter.setPen(QColor(255, 255, 255, 110));
-            painter.setBrush(rim);
-            painter.drawRoundedRect(bounds, 16, 16);
-            bounds.adjust(3, 3, -3, -3);
-        }
-        surface.setColorAt(0, top);
-        surface.setColorAt(1, base);
-        painter.setPen(QColor(255, 255, 255, 48));
+        painter.setPen(QColor(255, 255, 255, frosted ? 35 : 48));
         painter.setBrush(surface);
-        auto radius = glass ? 13 : 16;
-        painter.drawRoundedRect(bounds, radius, radius);
+        painter.drawRoundedRect(QRectF(rect()).adjusted(.5, .5, -.5, -.5), 16, 16);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
         auto middle = 7 + field_height / 2;
         ink.setAlpha(180);
         painter.setPen(QPen(ink, 1.7, Qt::SolidLine, Qt::RoundCap));
@@ -331,6 +321,7 @@ void KeyboardPalette::update_style()
     setStyleSheet(QString("QLineEdit { background: transparent; border: none; padding: 0; color: %1; selection-background-color: %2; selection-color: %3; }")
                       .arg(color("statusbar.command.fg", QPalette::Text), color("completion.selected.bg", QPalette::Highlight), color("completion.selected.fg", QPalette::HighlightedText)));
     m_rows->setAlternatingRowColors(false);
+    auto frosted = theme.omnibar == "glass" && !Theme::has_increased_contrast();
     m_rows->setStyleSheet(QString("QListWidget { background: transparent; border: none; color: %1; outline: none; }"
                                   "QListWidget::item { padding: 7px 12px; border-radius: 9px; }"
                                   "QListWidget::item:hover { background: %2; }"
@@ -339,8 +330,8 @@ void KeyboardPalette::update_style()
                                   "QScrollBar::handle:vertical { background: rgba(150,150,165,115); border-radius: 3px; min-height: 18px; }"
                                   "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
                                   "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }")
-                              .arg(color("completion.fg", QPalette::Text), color("tabs.hover.bg", QPalette::AlternateBase),
-                                  color("completion.selected.bg", QPalette::Highlight), color("completion.selected.fg", QPalette::HighlightedText)));
+                              .arg(color("completion.fg", QPalette::Text), frosted ? QString("rgba(217,220,255,25)") : color("tabs.hover.bg", QPalette::AlternateBase),
+                                  frosted ? QString("rgba(211,216,255,49)") : color("completion.selected.bg", QPalette::Highlight), color("completion.selected.fg", QPalette::HighlightedText)));
     m_panel->update();
 }
 

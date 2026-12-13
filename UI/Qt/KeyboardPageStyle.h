@@ -12,6 +12,7 @@ namespace Ladybird::KeyboardPageStyle {
 QStringList presets(bool site);
 QString load(QString const& config);
 QString save(QString const& config, QString const& preset, QUrl const& site = {});
-QString css(QUrl const&);
+bool automatic(QUrl const&);
+QString css(QUrl const&, bool dark_canvas = false);
 
 }

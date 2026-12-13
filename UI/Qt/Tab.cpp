@@ -230,16 +230,56 @@ static void position_toolbar_popover(Popover& popover, QWidget& anchor, QLabel* 
         move_popover_below(popover, anchor, alignment);
 }
 
-void Tab::apply_page_theme(QUrl const& target)
+void Tab::apply_page_theme(QUrl const& target, bool new_document)
 {
     if (!is_loaded() || !m_keyboard_prompt)
         return;
-    auto css = KeyboardPageStyle::css(target);
+    auto automatic = KeyboardPageStyle::automatic(target) && !Theme::has_increased_contrast();
+    if (automatic && m_auto_page_theme && !new_document)
+        return;
+    m_canvas_timer->stop();
+    m_canvas_softened = false;
+    m_auto_page_theme = automatic;
+    // Clear any previous page's override before measuring the new document.
+    send_page_style(KeyboardPageStyle::css(target));
+    if (automatic && !new_document && m_dark_canvas)
+        m_canvas_timer->start();
+}
+
+void Tab::send_page_style(QString const& css)
+{
     HubConnection::the().async_view_debug_request(view().view_id(), "set-page-theme"sv, ak_byte_string_from_qstring(css));
 }
 
 void Tab::initialize_keyboard_controls(QBoxLayout& layout)
 {
+    // Sample the top-level canvas reported by the renderer, without inspecting page content.
+    // Wait out transient colors during navigation and never classify our own replacement.
+    m_canvas_timer = new QTimer(this);
+    m_canvas_timer->setSingleShot(true);
+    m_canvas_timer->setInterval(160);
+    connect(m_canvas_timer, &QTimer::timeout, this, [this] {
+        if (!m_auto_page_theme || !m_dark_canvas || m_canvas_softened)
+            return;
+        auto target = QUrl(qstring_from_ak_string(url().serialize()));
+        if (!KeyboardPageStyle::automatic(target))
+            return;
+        m_canvas_softened = true;
+        send_page_style(KeyboardPageStyle::css(target, true));
+    });
+    auto on_background = AK::move(view().on_page_background_color_change);
+    view().on_page_background_color_change = [this, previous = AK::move(on_background)](Gfx::Color color) {
+        if (previous)
+            previous(color);
+        if (m_canvas_softened)
+            return;
+        static auto const cutoff = Gfx::Color(0x14, 0x18, 0x1c).relative_luminance();
+        m_dark_canvas = color.alpha() == 255 && color.relative_luminance() < cutoff;
+        if (!m_auto_page_theme || !m_dark_canvas)
+            m_canvas_timer->stop();
+        else if (!m_canvas_timer->isActive())
+            m_canvas_timer->start();
+    };
     auto* bar = new QWidget(this);
     bar->setObjectName("keyboardStatusBar");
     bar->setAttribute(Qt::WA_StyledBackground);
@@ -1225,7 +1265,8 @@ void Tab::initialize(Optional<u64> hub_view_id)
     view().on_top_level_navigation_commit = [this] {
         if (m_keyboard_inspector)
             m_keyboard_inspector->navigation_started();
-        apply_page_theme(QUrl(qstring_from_ak_string(url().serialize())));
+        m_dark_canvas = false;
+        apply_page_theme(QUrl(qstring_from_ak_string(url().serialize())), true);
         view().reset_document_keyboard_mode();
         m_keyboard_last_command.clear();
         m_is_waiting_for_response = false;

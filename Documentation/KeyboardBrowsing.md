@@ -67,7 +67,7 @@ In normal mode, press `,o` (comma then lowercase o) to switch between docked and
 | Command | Presentation |
 | --- | --- |
 | `:omnibar matte` | Raised, opaque panel centered near the top of the page |
-| `:omnibar glass` | Solid text and results area with a glass rim. Uses AppKit glass on macOS 26 or newer and a tinted rim elsewhere |
+| `:omnibar glass` | Full frosted AppKit backdrop under crisp text and icons on macOS 26 or newer. Falls back to matte on other systems or with Reduce Transparency enabled |
 | `:omnibar docked` | Original bottom command line with results above it (default) |
 
 The setting is saved independently from the browser and page themes. To configure it by hand, add `"omnibar": "matte"`, `"glass"` or `"docked"` in `theme.json` and press `,r`. The floating panel keeps the page size unchanged. Escape returns focus to the page. Clicking outside the panel dismisses it. Reduced motion disables the short opening slide.
@@ -158,11 +158,14 @@ Color overrides accept `#RRGGBB`. Each suffix below forms a separate key, for ex
 
 ## Theme websites
 
-Use `:page-theme frappe` to soften light and black pages without changing the browser controls. Open `:page-theme` to browse the available choices. Themes apply to HTTP and HTTPS pages in open tabs and on future visits.
+Use `:page-theme auto` to keep site colors and lift only very dark backgrounds. The browser compares the top-level canvas reported by Ladybird with [Letterboxd’s declared background](https://letterboxd.com/manifest.json), `#14181C`, using relative luminance. If the canvas stays darker for 160 ms, qutelady sets the page background to Frappé’s `#303446`. It leaves the site's text, links, controls and media alone. A site rendered entirely inside its own panels can still look dark. Reload after switching a site’s built-in light or dark mode to measure again.
+
+Open `:page-theme` to browse the available choices. Themes apply to HTTP and HTTPS pages in open tabs and on future visits.
 
 | Command | Result |
 | --- | --- |
-| `:page-theme frappe` | Set the default for websites |
+| `:page-theme auto` | Soften backgrounds darker than Letterboxd |
+| `:page-theme frappe` | Force the Frappé palette regardless of brightness |
 | `:site-theme nord` | Override the current hostname, across ports and both HTTP and HTTPS |
 | `:site-theme off` | Use the site's own colors even with a global theme |
 | `:site-theme inherit` | Remove this host's override |
@@ -174,7 +177,7 @@ Changes are saved in `page-themes.json` beside `keyboard.json`. The key `*` sele
 
 ```json
 {
-  "*": "frappe",
+  "*": "auto",
   "github.com": "kanagawa",
   "docs.example.org": "off"
 }
