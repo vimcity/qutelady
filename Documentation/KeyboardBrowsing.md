@@ -67,7 +67,7 @@ In normal mode, press `,o` (comma then lowercase o) to switch between docked and
 | Command | Presentation |
 | --- | --- |
 | `:omnibar matte` | Raised, opaque panel centered near the top of the page |
-| `:omnibar glass` | Native AppKit glass on macOS 26 or newer with a tinted fallback on other systems |
+| `:omnibar glass` | Solid text and results area with a glass rim. Uses AppKit glass on macOS 26 or newer and a tinted rim elsewhere |
 | `:omnibar docked` | Original bottom command line with results above it (default) |
 
 The setting is saved independently from the browser and page themes. To configure it by hand, add `"omnibar": "matte"`, `"glass"` or `"docked"` in `theme.json` and press `,r`. The floating panel keeps the page size unchanged. Escape returns focus to the page. Clicking outside the panel dismisses it. Reduced motion disables the short opening slide.

@@ -626,6 +626,21 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             return Error::from_string_literal("Floating palette layout or selection failed");
         if (!rows->viewport()->rect().contains(rows->visualItemRect(rows->item(rows->count() - 1))))
             return Error::from_string_literal("Floating tab list clips its last row");
+        auto check_opaque_content = [&] {
+            auto image = panel->grab().toImage();
+            auto inset = qRound(10 * image.devicePixelRatio());
+            if (image.isNull() || image.width() <= 2 * inset || image.height() <= 2 * inset)
+                return false;
+            for (int y = inset; y < image.height() - inset; ++y) {
+                for (int x = inset; x < image.width() - inset; ++x) {
+                    if (qAlpha(image.pixel(x, y)) != 255)
+                        return false;
+                }
+            }
+            return true;
+        };
+        if (!check_opaque_content())
+            return Error::from_string_literal("Backdrop visible through picker text or icons");
         if (auto output = qEnvironmentVariable("KEYBOARD_THEME_PREVIEW"); !output.isEmpty()) {
             if (!panel->grab().save(output + "-" + mode + "-tabs-picker.png"))
                 return Error::from_string_literal("Could not save picker preview");
@@ -656,7 +671,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         auto position = panel->geometry();
         editor->setText("open rare-unused-test-address2");
         QTest::qWait(160);
-        if (!editor->hasFocus() || !rows->isVisible() || panel->geometry() != position)
+        if (!check_opaque_content() || !editor->hasFocus() || !rows->isVisible() || panel->geometry() != position)
             return Error::from_string_literal("Floating address input jumped while typing");
         key(*editor, Qt::Key_Escape);
         if (panel->isVisible() || !first->view().hasFocus())

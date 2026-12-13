@@ -242,14 +242,25 @@ public:
             top = QColor::fromRgbF(top.redF() * .78 + tint.redF() * .22, top.greenF() * .78 + tint.greenF() * .22, top.blueF() * .78 + tint.blueF() * .22);
             surface.setFinalStop(width() * .6, height());
         }
-        bool native_glass = glass && property("quteladyNativeGlass").toBool();
-        top.setAlpha(native_glass ? 38 : glass ? 213 : 255);
-        base.setAlpha(native_glass ? 48 : glass ? 225 : 255);
+        auto bounds = QRectF(rect()).adjusted(.5, .5, -.5, -.5);
+        if (glass) {
+            // Expose the backdrop only at the edge. An opaque interior also erases
+            // the previous frame when a translucent native surface is repainted.
+            QLinearGradient rim(0, 0, width() * .65, height());
+            rim.setColorAt(0, QColor(231, 225, 255, 118));
+            rim.setColorAt(.5, QColor(189, 178, 235, 32));
+            rim.setColorAt(1, QColor(219, 213, 255, 77));
+            painter.setPen(QColor(255, 255, 255, 110));
+            painter.setBrush(rim);
+            painter.drawRoundedRect(bounds, 16, 16);
+            bounds.adjust(3, 3, -3, -3);
+        }
         surface.setColorAt(0, top);
         surface.setColorAt(1, base);
-        painter.setPen(QColor(255, 255, 255, glass ? 100 : 48));
+        painter.setPen(QColor(255, 255, 255, 48));
         painter.setBrush(surface);
-        painter.drawRoundedRect(QRectF(rect()).adjusted(.5, .5, -.5, -.5), 16, 16);
+        auto radius = glass ? 13 : 16;
+        painter.drawRoundedRect(bounds, radius, radius);
         auto middle = 7 + field_height / 2;
         ink.setAlpha(180);
         painter.setPen(QPen(ink, 1.7, Qt::SolidLine, Qt::RoundCap));
