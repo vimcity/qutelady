@@ -59,6 +59,18 @@ def main():
                                          check=True, capture_output=True, text=True, timeout=40)
                     if f"checked-{host}" not in run.stdout:
                         raise SystemExit(f"Filter fixture failed for {host}: {run.stdout} {run.stderr}")
+                # Check that a document-only rule blocks a direct navigation without
+                # blocking a different hostname served by the very same server.
+                settings = json.loads((config / "Settings.json").read_text())
+                settings["contentBlockers"]["customFilters"] = test_rules + "\n! Ladybird Keyboard site localhost\n||localhost^$document\n"
+                (config / "Settings.json").write_text(json.dumps(settings))
+                for host, expected in (("localhost", "Request was blocked"), ("127.0.0.1", "checked-127.0.0.1")):
+                    url = f"http://{host}:{server.server_port}/?blocked-test"
+                    run = subprocess.run([str(browser), f"--profile-path={profile}", "--headless=text", url],
+                                         check=True, capture_output=True, text=True, timeout=40)
+                    if expected not in run.stdout:
+                        raise SystemExit(f"Domain filter failed for {host}: {run.stdout}")
+                print("PASS native document blocking and unrelated hostname")
             finally:
                 server.shutdown()
                 worker.join()

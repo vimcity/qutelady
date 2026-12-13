@@ -160,6 +160,14 @@ This personal profile scrolls twenty steps with `d` and `u`, closes with `x`, an
 
 Aliases expand once and can take trailing arguments. For example, `:qm work` opens the quickmark named work. The built-in aliases include `qm`, `qmt`, `qma`, `t`, `tab-focus`, `ss`, `sb` and `sl`. Use an empty string to remove an alias. Commands and bindings update together on reload. Commands such as `:open -t https://example.org/?q=a;b` treat everything after the open option as the destination. The initial map supports case-sensitive printable keys, sequences up to 16 characters and modifier names such as `<Ctrl-Tab>`, `<Ctrl-Shift-N>` and `<Alt-1>`. Shift-Tab traverses page fields. Edit the JSON file to persist changes.
 
+## Search and site blocking
+
+Run `:search-engine`, select a provider with Tab and press Enter. You can also use `:search-engine DuckDuckGo` directly. This changes Ladybird’s profile setting. Add a custom provider in `:open about:settings#search` and select it there or type its exact name. The keyboard picker uses local bookmarks and history while you type. Enter opens a selected result or treats unselected text as an address, local file or search. Use `o` for this tab and `O` for a new tab.
+
+Enable content blocking in `:open about:settings#blocking`. Choose EasyList and update enabled lists for general ad filtering. To avoid visiting YouTube, run `:block-site youtube.com` and `:block-site youtu.be` separately. A domain rule covers top-level document loads for that domain and subdomains. Existing pages stay open. Native site exceptions and disabling content blocking can bypass a rule. These are browsing preferences, not access controls.
+
+Use `:unblock-site` to list keyboard-added rules or `:unblock-site youtube.com` to remove one. The commands use marked pairs of lines in Ladybird’s custom filters and preserve unrelated rules. Edit them in a normal window. Regular bookmarks (`M`, `gb`) use Ladybird’s bookmark store. Quickmarks (`m`, `b`) are named shortcuts in the profile’s `quickmarks` file.
+
 ## YouTube declutter
 
 The [YouTube filter list](Examples/youtube-declutter.txt) works in Ladybird's built-in content blocker. Open `:open about:settings#blocking` to edit the custom filters. The rules target the desktop and mobile YouTube hosts. They hide comments, the watch sidebar, the home feed and selected overlays. Channel feeds keep their own grids. This covers the CSS portion of the original userscript. Video playback coordination and text-based recommendations need other behavior.

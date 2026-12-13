@@ -3,6 +3,7 @@
  */
 
 #include <LibWebView/HistoryStore.h>
+#include <LibWebView/SearchEngine.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserWindow.h>
@@ -21,7 +22,9 @@
 #include <QFile>
 #include <QKeyEvent>
 #include <QListWidget>
+#include <QPainter>
 #include <QLockFile>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QTimer>
@@ -36,6 +39,55 @@ static QDir config_directory()
 static bool is_web_url(QUrl const& url)
 {
     return url.isValid() && (url.scheme() == "https" || url.scheme() == "http") && !url.host().isEmpty() && url.userInfo().isEmpty();
+}
+
+static QString site_rule(QString const& host)
+{
+    return QString("! Ladybird Keyboard site %1\n||%1^$document").arg(host);
+}
+
+QStringList KeyboardPalette::blocked_sites()
+{
+    auto rules = qstring_from_ak_string(Application::settings().custom_content_blocker_filters());
+    QStringList hosts;
+    auto lines = rules.split('\n');
+    for (qsizetype i = 0; i + 1 < lines.size(); ++i) {
+        auto host = lines[i].section(' ', -1);
+        if (lines[i] + '\n' + lines[i + 1] == site_rule(host))
+            hosts.append(host);
+    }
+    return hosts;
+}
+
+QString KeyboardPalette::change_blocked_site(QString const& input, bool block)
+{
+    auto host = QString::fromLatin1(QUrl::toAce(input.trimmed())).toLower();
+    static QRegularExpression const valid_host(R"(^[a-z0-9-]+(?:\.[a-z0-9-]+)+$)");
+    if (!valid_host.match(host).hasMatch())
+        return tr("Enter a domain such as youtube.com without a path");
+    auto& settings = Application::settings();
+    if (block && !settings.content_blocker_enabled())
+        return tr("Enable content blocking in about:settings#blocking first");
+    if (block && !settings.content_blocker_enabled_for_site(ak_string_from_qstring(host)))
+        return tr("Remove the site exception in about:settings#blocking first");
+    auto rules = qstring_from_ak_string(settings.custom_content_blocker_filters());
+    auto rule = site_rule(host);
+    if (block) {
+        if (blocked_sites().contains(host))
+            return tr("Already blocked · %1").arg(host);
+        if (!rules.isEmpty() && !rules.endsWith('\n'))
+            rules += '\n';
+        rules += rule + '\n';
+    } else {
+        auto lines = rules.split('\n');
+        auto index = lines.indexOf(rule.section('\n', 0, 0));
+        if (index < 0 || lines.value(index + 1) != rule.section('\n', 1))
+            return tr("No keyboard block for %1").arg(host);
+        lines.remove(index, 2);
+        rules = lines.join('\n');
+    }
+    settings.set_custom_content_blocker_filters(ak_string_from_qstring(rules));
+    return block ? tr("Blocked %1 · applies on next load").arg(host) : tr("Removed block for %1").arg(host);
 }
 
 QMap<QString, QString> KeyboardPalette::quickmarks()
@@ -86,10 +138,31 @@ QString KeyboardPalette::save_quickmark(QString const& name, QUrl const& url)
     return tr("Saved quickmark %1").arg(name);
 }
 
+class AddressResults final : public QListWidget {
+public:
+    using QListWidget::QListWidget;
+
+    void paintEvent(QPaintEvent* event) override
+    {
+        QListWidget::paintEvent(event);
+        if (count() || !address_mode)
+            return;
+        QPainter painter(viewport());
+        painter.setPen(palette().color(QPalette::Text));
+        painter.setOpacity(0.75);
+        auto const& engine = Application::settings().search_engine_settings().engine;
+        auto hint = engine.has_value() ? tr("Enter to open or search with %1").arg(qstring_from_ak_string(engine->name))
+                                       : tr("Enter an address or choose a provider with :search-engine");
+        painter.drawText(viewport()->rect().adjusted(8, 4, -8, 0), Qt::AlignLeft | Qt::AlignTop, hint);
+    }
+
+    bool address_mode { false };
+};
+
 KeyboardPalette::KeyboardPalette(Tab& tab, QBoxLayout& layout, std::function<void(QString const&)> submit)
     : NativeTextEditingLineEdit(&tab)
     , m_tab(tab)
-    , m_rows(new QListWidget(&tab))
+    , m_rows(new AddressResults(&tab))
     , m_address_timer(new QTimer(this))
     , m_submit(std::move(submit))
 {
@@ -114,15 +187,20 @@ KeyboardPalette::KeyboardPalette(Tab& tab, QBoxLayout& layout, std::function<voi
             return;
         auto input = Application::the().keyboard_bindings().expand_alias(text());
         if (input.startsWith("open ")) {
-            m_rows->clear();
-            m_targets.clear();
-            m_rows->hide();
+            // Leave the last frame on screen, but invalidate its selection immediately.
+            m_rows->setCurrentRow(-1);
+            m_rows->clearSelection();
             m_address_timer->start();
         } else {
             refresh();
         }
     });
-    connect(m_rows, &QListWidget::itemClicked, this, [this] { accept_row(); });
+    connect(m_rows, &QListWidget::itemClicked, this, [this] {
+        if (!m_address_timer->isActive())
+            accept_row();
+        else
+            refresh();
+    });
     connect(this, &QLineEdit::returnPressed, this, &KeyboardPalette::accept_row);
 }
 
@@ -154,6 +232,7 @@ void KeyboardPalette::add_row(QString const& label, QString const& command, Tab*
 void KeyboardPalette::refresh()
 {
     m_address_timer->stop();
+    m_rows->setUpdatesEnabled(false);
     m_rows->clear();
     m_targets.clear();
     auto const& bindings = Application::the().keyboard_bindings();
@@ -178,6 +257,17 @@ void KeyboardPalette::refresh()
         for (auto it = aliases.begin(); it != aliases.end(); ++it) {
             if (it.key().contains(input, Qt::CaseInsensitive))
                 add_row(it.key() + "    " + it.value(), it.key());
+        }
+    } else if (verb == "search-engine") {
+        for (auto const& engine : WebView::builtin_search_engines()) {
+            auto name = qstring_from_ak_string(engine.name);
+            if (matches(name))
+                add_row(name, prefix + name);
+        }
+    } else if (verb == "unblock-site") {
+        for (auto const& host : blocked_sites()) {
+            if (matches(host))
+                add_row(host, prefix + host);
         }
     } else if (verb == "devtools") {
         for (auto const& name : KeyboardBindings::names()) {
@@ -252,16 +342,20 @@ void KeyboardPalette::refresh()
         }
     }
     auto const& theme = Theme::keyboard_theme();
-    auto height = qMax(0, m_rows->sizeHintForRow(0));
-    auto visible_rows = qMin(theme.active() ? theme.rows : 6, m_rows->count());
+    bool address = verb == "open" && first_space >= 0;
+    static_cast<AddressResults*>(m_rows)->address_mode = address;
+    auto height = address ? m_rows->fontMetrics().height() + 6 : qMax(0, m_rows->sizeHintForRow(0));
+    auto limit = theme.active() ? theme.rows : 6;
+    auto visible_rows = address ? limit : qMin(limit, m_rows->count());
     m_rows->setFixedHeight(qMin(m_tab.height() / 2, height * visible_rows + 2 * m_rows->frameWidth()));
-    m_rows->setVisible(m_rows->count() > 0);
+    m_rows->setVisible(address || m_rows->count() > 0);
     m_rows->setCurrentRow(-1);
+    m_rows->setUpdatesEnabled(true);
 }
 
 void KeyboardPalette::accept_row()
 {
-    auto row = m_rows->currentRow();
+    auto row = m_address_timer->isActive() ? -1 : m_rows->currentRow();
 
     auto command = row < 0 ? text() : m_rows->item(row)->data(Qt::UserRole).toString();
     if (row >= 0 && command.startsWith("bind ") && text().startsWith("bind ")) {

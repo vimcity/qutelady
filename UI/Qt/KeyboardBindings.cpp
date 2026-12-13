@@ -25,6 +25,9 @@ struct CommandDefinition {
 };
 
 static constexpr CommandDefinition commands[] = {
+    { "search-engine", KeyboardAction::SearchEngine, nullptr },
+    { "block-site", KeyboardAction::BlockSite, nullptr },
+    { "unblock-site", KeyboardAction::UnblockSite, nullptr },
     { "undo -w", KeyboardAction::UndoWindow, "U" },
     { "devtools", KeyboardAction::DevTools, "wi" },
     { "bind", KeyboardAction::BindKey, "sk" },
@@ -288,7 +291,7 @@ std::optional<KeyboardCommand> KeyboardBindings::parse(QString const& input)
         command->count = count;
         return command;
     }
-    for (auto const& name : { "set -t", "set", "bind", "quickmark-load -w", "quickmark-load -t", "quickmark-load", "quickmark-save", "quickmark-add", "session-save", "session-load", "tab-move", "tab" }) {
+    for (auto const& name : { "search-engine", "block-site", "unblock-site", "set -t", "set", "bind", "quickmark-load -w", "quickmark-load -t", "quickmark-load", "quickmark-save", "quickmark-add", "session-save", "session-load", "tab-move", "tab" }) {
         auto prefix = QString::fromLatin1(name) + ' ';
         if (text.startsWith(prefix))
             return KeyboardCommand { parse(QString::fromLatin1(name))->action, text.mid(prefix.size()).trimmed() };

@@ -22,6 +22,8 @@ public:
     KeyboardPalette(Tab&, QBoxLayout&, std::function<void(QString const&)> submit);
     void begin(QString const&);
     void dismiss();
+    static QStringList blocked_sites();
+    static QString change_blocked_site(QString const&, bool block);
     static QMap<QString, QString> quickmarks();
     static QString save_quickmark(QString const& name, QUrl const&);
 

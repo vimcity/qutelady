@@ -13,6 +13,9 @@ namespace Ladybird {
 enum class KeyboardAction {
     UndoWindow,
     DevTools,
+    SearchEngine,
+    BlockSite,
+    UnblockSite,
     BindKey,
     SetOption,
     SetTemporary,

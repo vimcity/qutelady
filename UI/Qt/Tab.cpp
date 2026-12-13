@@ -17,6 +17,7 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/PageTranslation.h>
+#include <LibWebView/SearchEngine.h>
 #include <LibWebView/URL.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebContentClient.h>
@@ -381,6 +382,43 @@ void Tab::execute_keyboard_command(QString const& text)
         m_keyboard_inspector->command(target);
         break;
     }
+    case SearchEngine: {
+        if (command->argument.isEmpty()) {
+            show_keyboard_prompt("search-engine ");
+            break;
+        }
+        auto& settings = Application::settings();
+        auto name = command->argument;
+        for (auto const& engine : WebView::builtin_search_engines()) {
+            auto candidate = qstring_from_ak_string(engine.name);
+            if (candidate.compare(name, Qt::CaseInsensitive) == 0)
+                name = candidate;
+        }
+        auto engine = settings.find_search_engine_by_name(ak_string_from_qstring(name));
+        if (!engine.has_value()) {
+            m_keyboard_status->setText(tr("Unknown engine · add it in about:settings#search"));
+            break;
+        }
+        auto options = settings.search_engine_settings();
+        options.engine = AK::move(engine);
+        settings.set_search_engine_settings(AK::move(options));
+        m_keyboard_status->setText(tr("Search engine · %1").arg(name));
+        break;
+    }
+    case BlockSite:
+    case UnblockSite: {
+        if (m_window->is_private() == WebView::IsPrivate::Yes) {
+            m_keyboard_status->setText(tr("Change site blocking in a normal window"));
+            break;
+        }
+        bool block = command->action == BlockSite;
+        if (command->argument.isEmpty()) {
+            show_keyboard_prompt(block ? "block-site " : "unblock-site ");
+            break;
+        }
+        m_keyboard_status->setText(KeyboardPalette::change_blocked_site(command->argument, block));
+        break;
+    }
     case BindKey:
     case SetOption:
     case SetTemporary: {
@@ -644,7 +682,7 @@ void Tab::execute_keyboard_command(QString const& text)
                 destination = URL::Parser::basic_parse(engine->format_search_query_for_navigation(input));
         }
         if (!destination.has_value()) {
-            m_keyboard_status->setText(tr("Enter a URL or a local file path"));
+            m_keyboard_status->setText(tr("Choose a provider with :search-engine or enter a URL"));
             break;
         }
         if (command->action == OpenWindow)

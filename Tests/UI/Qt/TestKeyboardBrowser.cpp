@@ -440,6 +440,27 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         editor->setText(value);
         key(*editor, Qt::Key_Return);
     };
+    auto& settings = Ladybird::Application::settings();
+    settings.set_content_blocker_enabled(true);
+    settings.set_custom_content_blocker_filters("! Keep this rule\nexample.test##.banner\n"_string);
+    command("block-site youtube.com");
+    command("block-site youtube.com");
+    command("block-site bad.example/path");
+    if (Ladybird::KeyboardPalette::blocked_sites() != QStringList { "youtube.com" }
+        || !settings.custom_content_blocker_filters().contains("||youtube.com^$document"sv))
+        return Error::from_string_literal("Site block failed, duplicated a rule or accepted a path");
+    command("unblock-site youtube.com");
+    if (settings.custom_content_blocker_filters() != "! Keep this rule\nexample.test##.banner\n"sv)
+        return Error::from_string_literal("Unblocking damaged unrelated custom filters");
+    command("search-engine duckduckgo");
+    command("search-engine missing-provider");
+    if (!settings.search_engine_settings().engine.has_value() || settings.search_engine_settings().engine->name != "DuckDuckGo"sv)
+        return Error::from_string_literal("Default search engine selection failed");
+    command("open -b test words & more");
+    if (!window.keyboard_session_urls().contains(QUrl("https://duckduckgo.com/?q=test%20words%20%26%20more")))
+        return Error::from_string_literal("Open did not encode the search with the selected engine");
+    window.close_tab_without_keeping_it(window.tab_index(first) + 1);
+    outln("PASS native domain blocking, filter preservation and default search URL");
     auto config = QFileInfo(app->keyboard_config_path()).absoluteDir();
     auto theme_file = config.filePath("theme.json");
     auto* status = first->findChild<QLabel*>("keyboardMode");
@@ -609,7 +630,20 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if (!QTest::qWaitFor([&] { return editor->hasFocus(); }, 3000))
         return Error::from_string_literal("Open picker did not receive focus");
     editor->setText("open palette-");
+    if (!QTest::qWaitFor([&] { return rows->isVisible() && rows->count() == 2; }, 3000))
+        return Error::from_string_literal("Expected history and bookmark results");
+    auto results_height = rows->height();
+    key(*editor, Qt::Key_Tab);
+    editor->setText("open palette-no-match");
+    if (!rows->isVisible() || rows->height() != results_height || rows->currentRow() != -1)
+        return Error::from_string_literal("Address edit hid the popup or kept stale selection");
+    if (!QTest::qWaitFor([&] { return rows->count() == 0; }, 3000) || !rows->isVisible() || rows->height() != results_height)
+        return Error::from_string_literal("Address popup collapsed with no matches");
+    editor->setText("open palette-");
     key(*editor, Qt::Key_Tab, {}, physical_control);
+    if (rows->height() != results_height)
+        return Error::from_string_literal("Address popup jumped when results returned");
+    outln("PASS stable address picker during typing, empty results and selection reset");
     if (!rows->currentItem() || !rows->currentItem()->text().startsWith("Bookmark"))
         return Error::from_string_literal("Ctrl-Tab did not reach bookmarks");
     key(*editor, Qt::Key_Tab, {}, physical_control);
