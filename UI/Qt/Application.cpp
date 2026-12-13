@@ -1367,8 +1367,8 @@ BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, Win
 {
     auto* window = new BrowserWindow(initial_urls, is_popup_window, is_private, hub_view_id);
 
-    auto should_focus_location_editor = initial_urls.size() == 1 && initial_urls.first() == Application::settings().new_tab_page_url();
-    if (should_focus_location_editor) {
+    auto opens_new_tab_page = initial_urls.size() == 1 && initial_urls.first() == Application::settings().new_tab_page_url();
+    if (opens_new_tab_page) {
         if (auto* tab = window->current_tab())
             tab->set_url_is_hidden(true);
     }
@@ -1385,7 +1385,7 @@ BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, Win
             tab.navigate(initial_urls[initial_url_index - 1]);
     });
 
-    if (should_focus_location_editor && show_window == ShowWindow::Yes) {
+    if (opens_new_tab_page && show_window == ShowWindow::Yes && !browser_options().vim_navigation) {
         QTimer::singleShot(0, window, [window] {
             if (auto* tab = window->current_tab())
                 tab->focus_location_editor();
@@ -1716,6 +1716,8 @@ void Application::open_startup_tabs(BrowserWindow& window, Vector<URL::URL> cons
         auto& tab = window.new_tab_from_url(urls[i], i == 0 ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::end());
         if (urls.size() == 1 && urls[i] == new_tab_page_url) {
             tab.set_url_is_hidden(true);
+            if (browser_options().vim_navigation)
+                continue;
             QTimer::singleShot(0, &window, [tab = QPointer<Tab>(&tab)] {
                 if (tab)
                     tab->focus_location_editor();

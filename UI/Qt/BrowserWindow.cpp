@@ -803,7 +803,10 @@ void BrowserWindow::open_new_tab()
     auto focus_ring_transition = focus_is_in_location_edit_of(*this) ? Tab::FocusRingTransition::Immediate : Tab::FocusRingTransition::FadeIn;
     auto& tab = new_tab_from_url(Application::settings().new_tab_page_url(), Web::HTML::ActivateTab::Yes, TabLocation::end());
     tab.set_url_is_hidden(true);
-    tab.focus_location_editor(focus_ring_transition);
+    // The selected tab already has page focus. In keyboard mode leave it there
+    // so normal commands work before the first navigation, including J and K.
+    if (!Application::browser_options().vim_navigation)
+        tab.focus_location_editor(focus_ring_transition);
 }
 
 void BrowserWindow::duplicate_tab(Tab& source_tab, Web::HTML::ActivateTab activate_tab, Optional<i32> history_step)

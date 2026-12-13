@@ -37,6 +37,8 @@ Type `:help` and press Enter to search your active shortcuts by key or action. [
 
 ## Everyday navigation
 
+New tabs start in normal mode. Use Shift-J and Shift-K to switch immediately, even on the new tab page. Press `o` or Command-L to start typing an address. Escape returns to the page.
+
 | Keys or command | Action |
 | --- | --- |
 | `go`, `gO` | Edit the current URL in the palette, then open it here or in a new tab |

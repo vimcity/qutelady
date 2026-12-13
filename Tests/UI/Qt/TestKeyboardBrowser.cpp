@@ -706,6 +706,37 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     key(first->view(), Qt::Key_Escape, {}, Qt::ShiftModifier);
     if (!QTest::qWaitFor([&] { return first_mode->text() == "NORMAL"; }, 3000))
         return Error::from_string_literal("Shift-Escape failed to leave passthrough");
+    // Use the same creation path as Command-T and send keys to the actual Qt focus owner.
+    auto* before_new_tab = window.current_tab();
+    auto* previous = window.tab_at(window.tab_count() - 1);
+    window.open_new_tab();
+    auto* fresh = window.current_tab();
+    if (!fresh || fresh == before_new_tab || !fresh->view().hasFocus())
+        return Error::from_string_literal("New tab stole normal-mode focus for the address editor");
+    auto cycle = [&](int code, QString const& text, Ladybird::Tab* expected) {
+        auto* focused = QApplication::focusWidget();
+        if (!focused)
+            return false;
+        key(*focused, code, text, Qt::ShiftModifier);
+        return QTest::qWaitFor([&] { return window.current_tab() == expected && expected->view().hasFocus(); }, 3000);
+    };
+    if (!cycle(Qt::Key_K, "K", previous) || !cycle(Qt::Key_J, "J", fresh))
+        return Error::from_string_literal("Shift-K failed on a fresh new tab");
+    if (!QTest::qWaitFor([&] { return fresh->url() == Ladybird::Application::settings().new_tab_page_url() && !fresh->is_loading(); }, 5000)
+        || !cycle(Qt::Key_J, "J", window.tab_at(0)) || !cycle(Qt::Key_K, "K", fresh))
+        return Error::from_string_literal("Shift-J did not wrap after the new tab finished loading");
+    auto* new_prompt = fresh->findChild<QLineEdit*>("keyboardCommand");
+    key(fresh->view(), Qt::Key_O, "o");
+    if (!new_prompt || !QTest::qWaitFor([&] { return new_prompt->hasFocus(); }, 3000))
+        return Error::from_string_literal("Explicit address entry failed on a fresh tab");
+    key(*new_prompt, Qt::Key_J, "J", Qt::ShiftModifier);
+    key(*new_prompt, Qt::Key_K, "K", Qt::ShiftModifier);
+    if (!new_prompt->text().endsWith("JK") || window.current_tab() != fresh)
+        return Error::from_string_literal("New tab shortcuts stole typed text");
+    key(*new_prompt, Qt::Key_Escape);
+    window.close_tab_without_keeping_it(window.tab_index(fresh));
+    window.activate_tab(window.tab_index(before_new_tab));
+    outln("PASS fresh new tab Shift-J/K, wraparound and explicit address entry");
     key(first->view(), Qt::Key_2, "2");
     key(first->view(), Qt::Key_J, "J", Qt::ShiftModifier);
     QTest::qWait(100);
