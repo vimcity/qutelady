@@ -3130,7 +3130,7 @@ void TabBar::update_tab_button_geometry()
                     close_button_position.setX(horizontal_tab_close_button_x_in_favicon_place(content_rect, *close_button));
                 if (close_button->pos() != close_button_position)
                     close_button->move(close_button_position);
-                auto show_close_button = !is_dragged && !is_growing && (has_room || replaces_favicon) && is_in_view(close_button);
+                auto show_close_button = !m_tab_widget->minimal_chrome() && !is_dragged && !is_growing && (has_room || replaces_favicon) && is_in_view(close_button);
                 // NB: A close button that stood in the favicon's place hides at once as its tab is deselected, rather
                 //     than fading out over the favicon.
                 if (!show_close_button && !has_room && close_button->isVisible())
@@ -3362,6 +3362,7 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     , m_show_sidebar_button(Application::settings().appearance().show_sidebar_button)
     , m_show_home_button(Application::settings().appearance().show_home_button)
 {
+    m_minimal_chrome = Application::browser_options().vim_navigation;
     auto tabs_show = Application::the().keyboard_bindings().tabs_show();
     if (Application::browser_options().vim_navigation)
         m_keyboard_tabs = tabs_show == "multiple" ? KeyboardTabs::Multiple : tabs_show == "never" ? KeyboardTabs::Never : KeyboardTabs::Always;
@@ -3814,6 +3815,14 @@ void TabWidget::set_keyboard_tabs(QString const& mode)
     m_keyboard_tabs = mode == "multiple" ? KeyboardTabs::Multiple : mode == "never" ? KeyboardTabs::Never : KeyboardTabs::Always;
     update_tab_chrome_visibility();
     update_tab_layout();
+}
+
+void TabWidget::toggle_keyboard_chrome()
+{
+    if (m_vertical_tabs_enabled)
+        return;
+    m_minimal_chrome = !m_minimal_chrome;
+    rebuild_layout();
 }
 
 void TabWidget::cycle_keyboard_tabs()
@@ -4874,7 +4883,7 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
     auto trailing_margin = HORIZONTAL_TAB_STRIP_TRAILING_MARGIN;
     if (!use_native_macos_window_controls() && window_controls_on_left() && m_window_controls_visible)
         swap(leading_margin, trailing_margin);
-    m_tab_bar_row_layout->setContentsMargins(leading_margin, 0, trailing_margin, 0);
+    m_tab_bar_row_layout->setContentsMargins(minimal_chrome() ? 0 : leading_margin, 0, trailing_margin, 0);
 
     set_dynamic_property_if_needed(*m_new_tab_button, VERTICAL_TABS_EXPANDED_PROPERTY, false);
     set_dynamic_property_if_needed(*m_new_tab_button, VERTICAL_TABS_BUTTON_PROPERTY, true);
@@ -4886,7 +4895,7 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
     // NB: The new tab button is placed by place_horizontal_new_tab_button(), as its gap is measured from the last tab
     //     rather than from that tab's room for its foot. The row leaves room for it after the tab bar.
     m_new_tab_button->setParent(m_tab_bar_row);
-    m_new_tab_button->show();
+    m_new_tab_button->setVisible(!minimal_chrome());
     auto new_tab_button_room = HORIZONTAL_NEW_TAB_BUTTON_GAP - HORIZONTAL_TAB_END_ROOM + HORIZONTAL_NEW_TAB_BUTTON_SIZE + horizontal_tab_strip_drag_space();
     // The Ladybird button comes first after the traffic lights, and first on the strip where the window controls are
     // on the other side. The all-tabs button follows it.
@@ -4894,16 +4903,17 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
     m_ladybird_buttons->setParent(m_tab_bar_row);
     // NB: The buttons sit at the bottom of the tab row, and the Ladybird button's tile is centered in the strip.
     m_ladybird_button->set_tile_vertical_offset(HORIZONTAL_WINDOW_ITEM_CENTER - HORIZONTAL_TAB_TOP_INSET - (m_ladybird_button->sizeHint().height() / 2));
-    m_ladybird_buttons->show();
+    m_ladybird_buttons->setVisible(!minimal_chrome());
     auto add_ladybird_buttons = [&] {
         m_tab_bar_row_layout->addWidget(m_ladybird_buttons, 0, Qt::AlignBottom);
         m_tab_bar_row_layout->addSpacing(LADYBIRD_BUTTONS_TRAILING_GAP - HORIZONTAL_TAB_END_ROOM);
     };
     if (window_controls_on_left())
         m_tab_bar_row_layout->addWidget(m_window_controls, 0, use_native_macos_window_controls() ? Qt::AlignVCenter : Qt::AlignBottom);
-    add_ladybird_buttons();
+    if (!minimal_chrome())
+        add_ladybird_buttons();
     m_tab_bar_row_layout->addWidget(m_tab_bar, 0, Qt::AlignBottom);
-    m_tab_bar_row_layout->addSpacing(new_tab_button_room);
+    m_tab_bar_row_layout->addSpacing(minimal_chrome() ? horizontal_tab_strip_drag_space() : new_tab_button_room);
     m_tab_bar_row_layout->addStretch(1);
     if (!window_controls_on_left())
         m_tab_bar_row_layout->addWidget(m_window_controls, 0, Qt::AlignBottom);
@@ -5675,6 +5685,8 @@ void TabWidget::update_tab_layout()
     if (!m_window_controls->isHidden())
         controls_width += m_window_controls->sizeHint().expandedTo(m_window_controls->minimumSize()).width();
 
+    if (minimal_chrome())
+        controls_width = margins.left() + margins.right() + horizontal_tab_strip_drag_space();
     auto available_for_tabs = width() - controls_width;
     auto pinned_count = m_tab_bar->pinned_tab_count();
 
@@ -5725,15 +5737,19 @@ void TabWidget::update_tab_chrome_visibility()
     bool show_tabs = m_keyboard_tabs == KeyboardTabs::Always || (m_keyboard_tabs == KeyboardTabs::Multiple && count() > 1);
     // In a vertical layout the sidebar can also contain the address field and bookmarks.
     m_tab_bar->setVisible(show_tabs);
-    auto show_top_row = m_tab_bar_visible && is_horizontal && show_tabs;
+    auto show_top_row = m_tab_bar_visible && is_horizontal && (show_tabs || !minimal_chrome());
     m_tab_bar_row->setVisible(show_top_row);
-    m_toolbar->setVisible(m_tab_bar_visible);
-    m_toolbar_placeholder->setVisible(m_tab_bar_visible && m_toolbar_follows_page_column);
+    m_toolbar->setVisible(m_tab_bar_visible && !minimal_chrome());
+    m_toolbar_placeholder->setVisible(m_tab_bar_visible && !minimal_chrome() && m_toolbar_follows_page_column);
+#if defined(AK_OS_MACOS)
+    if (window()->isVisible() && Application::browser_options().vim_navigation)
+        set_appkit_window_controls_hidden(*window(), minimal_chrome());
+#endif
     m_vertical_tab_bar_column->setVisible(m_tab_bar_visible && !is_horizontal);
     place_sidebar_toggle_in_corner();
     update_vertical_tabs_content_separator();
 
-    auto show_window_controls = m_window_controls_visible
+    auto show_window_controls = m_window_controls_visible && !minimal_chrome()
         && m_tab_bar_visible
         && (is_horizontal || (!use_native_macos_window_controls() && (vertical_tabs_hold_window_controls() || toolbar_is_in_sidebar())));
     if (m_window_controls_reveal) {

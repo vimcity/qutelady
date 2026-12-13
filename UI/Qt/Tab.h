@@ -214,6 +214,7 @@ private:
     bool m_keyboard_reverse_search { false };
     QString m_keyboard_last_command;
     QLabel* m_keyboard_status { nullptr };
+    QLabel* m_keyboard_origin { nullptr };
     void create_tab_context_menu();
     void initialize(Optional<u64> hub_view_id);
     FindInPageWidget& ensure_find_in_page();

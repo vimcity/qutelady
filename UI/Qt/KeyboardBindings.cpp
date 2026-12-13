@@ -150,6 +150,7 @@ static constexpr CommandDefinition commands[] = {
     { "zoom-in", KeyboardAction::ZoomIn, "+" },
     { "zoom-out", KeyboardAction::ZoomOut, "-" },
     { "zoom", KeyboardAction::ZoomReset, "=" },
+    { "chrome-toggle", KeyboardAction::ToggleChrome, ",c" },
     { "tabs-toggle", KeyboardAction::ToggleTabs, ",h" },
     { "view-source", KeyboardAction::ViewSource, "gf" },
     { "close", KeyboardAction::CloseWindow, nullptr },
@@ -315,7 +316,7 @@ std::optional<KeyboardCommand> KeyboardBindings::parse(QString const& input)
 
 QString KeyboardBindings::load(QString const& path)
 {
-    QString tabs_show = "always";
+    QString tabs_show = "multiple";
     auto next = defaults();
     auto aliases = default_aliases();
     if (QFileInfo::exists(path)) {

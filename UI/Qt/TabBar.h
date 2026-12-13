@@ -355,6 +355,8 @@ public:
 
     void set_tab_bar_visible(bool visible);
     void cycle_keyboard_tabs();
+    bool minimal_chrome() const { return m_minimal_chrome && !m_vertical_tabs_enabled; }
+    void toggle_keyboard_chrome();
     void set_keyboard_tabs(QString const&);
 
     enum class NotificationBarSlot : u8 {
@@ -524,6 +526,7 @@ private:
     QSpacerItem* m_vertical_tabs_footer_spacer { nullptr };
     enum class KeyboardTabs { Always, Never, Multiple };
     KeyboardTabs m_keyboard_tabs { KeyboardTabs::Always };
+    bool m_minimal_chrome { false };
     bool m_tab_bar_visible { true };
     bool m_window_controls_visible { true };
     bool m_vertical_tabs_enabled { false };

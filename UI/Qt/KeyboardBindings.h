@@ -117,6 +117,7 @@ enum class KeyboardAction {
     ZoomOut,
     ZoomReset,
     ToggleTabs,
+    ToggleChrome,
     ViewSource,
     CloseWindow,
     Quit,
@@ -171,7 +172,7 @@ public:
     static QUrl vault_lookup_url(QUrl const& page, bool touch);
 
 private:
-    QString m_tabs_show { "always" };
+    QString m_tabs_show { "multiple" };
     QMap<QString, QString> m_bindings;
     QMap<QString, QString> m_aliases;
 };

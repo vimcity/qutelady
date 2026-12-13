@@ -24,6 +24,7 @@
 #include <UI/Qt/BookmarkPopover.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserWindow.h>
+#include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
@@ -227,7 +228,19 @@ void Tab::initialize_keyboard_controls(QBoxLayout& layout)
     auto const& error = Application::the().keyboard_config_error();
     m_keyboard_status->setText(error.isEmpty() ? tr("NORMAL") : error);
     Theme::style_keyboard_status(*m_keyboard_status);
-    layout.addWidget(m_keyboard_status);
+    auto* line = new QHBoxLayout;
+    line->setSpacing(0);
+    m_keyboard_status->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
+    m_keyboard_origin = new QLabel(this);
+    m_keyboard_origin->setObjectName("keyboardOrigin");
+    m_keyboard_origin->setTextFormat(Qt::PlainText);
+    m_keyboard_origin->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
+    m_keyboard_origin->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    m_keyboard_origin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    Theme::style_keyboard_status(*m_keyboard_origin);
+    line->addWidget(m_keyboard_status, 1);
+    line->addWidget(m_keyboard_origin, 2);
+    layout.addLayout(line);
     m_keyboard_prompt = new KeyboardPalette(*this, layout, [this](QString const& command) { execute_keyboard_command(command); });
     m_view->on_keyboard_status = [this](QString const& message) {
         m_keyboard_status->setText(message);
@@ -680,6 +693,9 @@ void Tab::execute_keyboard_command(QString const& text)
         if (view().can_view_source())
             view().view_source();
         break;
+    case ToggleChrome:
+        m_window->tab_widget().toggle_keyboard_chrome();
+        break;
     case ToggleTabs:
         m_window->tab_widget().cycle_keyboard_tabs();
         break;
@@ -927,6 +943,7 @@ void Tab::execute_keyboard_command(QString const& text)
                     browser->for_each_tab([](Tab& tab) {
                         if (tab.m_keyboard_status) {
                             Theme::style_keyboard_status(*tab.m_keyboard_status);
+                            Theme::style_keyboard_status(*tab.m_keyboard_origin);
                             if (auto* rows = tab.findChild<QListWidget*>("keyboardResults"))
                                 Theme::style_keyboard_palette(*tab.m_keyboard_prompt, *rows);
                         }
@@ -1131,6 +1148,16 @@ void Tab::initialize(Optional<u64> hub_view_id)
 
     view().on_url_change = [this](auto const& url) {
         m_location_edit->set_url(url);
+        if (m_keyboard_origin) {
+            auto address = QUrl(qstring_from_ak_string(url.serialize()));
+            auto origin = address.scheme() + ":";
+            if (!address.host().isEmpty())
+                origin += "//" + address.adjusted(QUrl::RemoveUserInfo).authority(QUrl::FullyEncoded);
+            if (m_window->is_private() == WebView::IsPrivate::Yes)
+                origin.prepend(tr("PRIVATE  "));
+            m_keyboard_origin->setText(origin);
+            m_keyboard_origin->setToolTip(origin);
+        }
     };
 
     m_location_edit->on_navigation = [this](auto input, auto fallback_url, auto destination_kind) {
@@ -1926,6 +1953,12 @@ void Tab::focus_location_editor(FocusRingTransition focus_ring_transition)
 {
     if (!is_loaded())
         return;
+    if (m_keyboard_prompt && m_window->tab_widget().minimal_chrome()) {
+        auto address = url_is_hidden() ? QByteArray {} : QUrl(qstring_from_ak_string(url().serialize())).adjusted(QUrl::RemoveUserInfo).toEncoded();
+        show_keyboard_prompt("open " + QString::fromUtf8(address));
+        m_keyboard_prompt->setSelection(5, address.size());
+        return;
+    }
 
 #if defined(AK_OS_MACOS)
     make_appkit_window_first_responder(*m_location_edit);

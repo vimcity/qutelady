@@ -42,10 +42,12 @@
     NSPoint m_target_origins[3];
     bool m_update_scheduled;
     bool m_is_applying_offset;
+    bool m_hide_controls;
 }
 
 - (instancetype)initWithWindow:(NSWindow*)window xOffset:(int)x_offset yOffset:(int)y_offset;
 - (void)applyWindowControlOffsets;
+- (void)setControlsHidden:(BOOL)hidden;
 - (void)updateTargetOriginForButton:(NSButton*)button;
 - (void)scheduleWindowControlOffsetUpdate:(NSButton*)button;
 - (void)windowControlFrameDidChange:(NSNotification*)notification;
@@ -74,6 +76,7 @@
     for (size_t i = 0; i < std::size(button_types); ++i) {
         auto* button = [window standardWindowButton:button_types[i]];
         m_buttons[i] = [button retain];
+        [button addObserver:self forKeyPath:@"hidden" options:0 context:nullptr];
         button.postsFrameChangedNotifications = YES;
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(windowControlFrameDidChange:) name:NSViewFrameDidChangeNotification object:button];
         [self updateTargetOriginForButton:button];
@@ -86,9 +89,26 @@
 - (void)dealloc
 {
     [NSNotificationCenter.defaultCenter removeObserver:self];
-    for (auto* button : m_buttons)
+    for (auto* button : m_buttons) {
+        [button removeObserver:self forKeyPath:@"hidden"];
         [button release];
+    }
     [super dealloc];
+}
+
+- (void)setControlsHidden:(BOOL)hidden
+{
+    m_hide_controls = hidden;
+    for (auto* button : m_buttons)
+        button.hidden = hidden;
+}
+
+// AppKit may re-show a standard button independently of Qt, e.g. when changing window state.
+- (void)observeValueForKeyPath:(NSString*)keyPath ofObject:(id)object change:(NSDictionary*)change context:(void*)context
+{
+    NSButton* button = object;
+    if (m_hide_controls && !button.hidden)
+        button.hidden = YES;
 }
 
 - (void)applyWindowControlOffsets
@@ -701,6 +721,13 @@ void set_appkit_window_content_aspect_ratio(QWidget& widget, Gfx::IntSize aspect
 }
 
 static char s_window_control_offset_observer_key;
+
+void set_appkit_window_controls_hidden(QWidget& widget, bool hidden)
+{
+    auto* view = reinterpret_cast<NSView*>(widget.internalWinId());
+    LadybirdWindowControlOffsetObserver* observer = objc_getAssociatedObject(view.window, &s_window_control_offset_observer_key);
+    [observer setControlsHidden:hidden];
+}
 
 void offset_appkit_window_controls(QWidget& widget, int x_offset, int y_offset)
 {

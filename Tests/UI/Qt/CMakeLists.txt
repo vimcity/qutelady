@@ -128,7 +128,7 @@ if (APPLE AND LADYBIRD_ENABLE_SPARKLE)
 endif()
 
 if (APPLE AND TARGET Qt6::GuiPrivate)
-    add_executable(TestKeyboardBrowser EXCLUDE_FROM_ALL TestKeyboardBrowser.cpp)
+    add_executable(TestKeyboardBrowser EXCLUDE_FROM_ALL TestKeyboardBrowser.cpp KeyboardWindowControls.mm)
     target_link_libraries(TestKeyboardBrowser PRIVATE ladybird_impl Qt::GuiPrivate)
     target_compile_definitions(TestKeyboardBrowser PRIVATE KEYBOARD_HELPER_DIR="$<TARGET_FILE_DIR:ladybird>")
     # The Qt UI finds its resources relative to the executable, as in the shipping app.

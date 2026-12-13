@@ -27,6 +27,8 @@
 #include <UI/Qt/Theme.h>
 #include <qpa/qwindowsysteminterface.h>
 
+#include "KeyboardWindowControls.h"
+
 namespace {
 
 bool write_page(QString const& path, QByteArray const& html)
@@ -262,8 +264,33 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         return Error::from_string_literal("Inspector close did not restore focus and viewport");
     outln("PASS six native inspector sections, search, refresh, four docks, detach, redock, focus and close without a debug server");
     auto* strip = window.findChild<QWidget*>("LadybirdTabStrip");
-    if (!strip || !strip->isVisible())
-        return Error::from_string_literal("Fixture started without a horizontal tab strip");
+    auto* origin = initial->findChild<QLabel*>("keyboardOrigin");
+    if (!strip || strip->isVisible() || window.toolbar().isVisible() || !origin || origin->text() != "file:")
+        return Error::from_string_literal("Single tab should show only page and status with origin");
+    if (!keyboard_window_controls_match(window, true))
+        return Error::from_string_literal("Native traffic lights remained visible");
+    auto toggle_chrome = [&] {
+        key(view, Qt::Key_Comma, ",");
+        key(view, Qt::Key_C, "c");
+    };
+    auto minimal_height = view.height();
+    toggle_chrome();
+    if (!QTest::qWaitFor([&] { return strip->isVisible() && window.toolbar().isVisible() && view.height() < minimal_height; }, 3000))
+        return Error::from_string_literal("Browser controls failed to appear");
+    if (!keyboard_window_controls_match(window, false))
+        return Error::from_string_literal("Native traffic lights did not return");
+    toggle_chrome();
+    if (!QTest::qWaitFor([&] { return !strip->isVisible() && !window.toolbar().isVisible() && view.height() == minimal_height && view.hasFocus(); }, 3000))
+        return Error::from_string_literal("Minimal mode failed to restore viewport and focus");
+    initial->focus_location_editor();
+    auto* address_prompt = initial->findChild<QLineEdit*>("keyboardCommand");
+    if (!address_prompt || !address_prompt->hasFocus() || !address_prompt->selectedText().endsWith("home.html"))
+        return Error::from_string_literal("Address shortcut did not focus the keyboard prompt");
+    key(*address_prompt, Qt::Key_Escape);
+    if (auto output = qEnvironmentVariable("KEYBOARD_MINIMAL_PREVIEW"); !output.isEmpty())
+        window.grab().save(output + "-single.png");
+    outln("PASS minimal chrome, origin, controls toggle, address focus and viewport");
+    window.tab_widget().set_keyboard_tabs("always");
     auto toggle_tabs = [&] {
         key(view, Qt::Key_Comma, ",");
         key(view, Qt::Key_H, "h");
@@ -281,11 +308,21 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         warnln("Background hint: tabs={}, current={}, URL={}, strip={}", window.tab_count(), window.tab_index(window.current_tab()), window.tab_at(window.tab_count() - 1)->url(), strip->isVisible());
         return Error::from_string_literal("Background hint did not produce expected tab URL");
     }
-    if (window.current_tab() != initial || !strip->isVisible())
+    if (auto output = qEnvironmentVariable("KEYBOARD_MINIMAL_PREVIEW"); !output.isEmpty()) {
+        QTest::qWait(300);
+        window.grab().save(output + "-multiple.png");
+    }
+    if (window.current_tab() != initial || !strip->isVisible() || window.toolbar().isVisible())
         return Error::from_string_literal("Background hint lost focus or failed to reveal multiple tabs");
+    for (auto name : { "LadybirdNewTabButton", "LadybirdAllTabsButton", "LadybirdFeedbackButton" }) {
+        if (auto* button = window.findChild<QWidget*>(name); button && button->isVisible())
+            return Error::from_string_literal("Minimal tab strip exposed a toolbar button");
+    }
+    if (!keyboard_window_controls_match(window, true))
+        return Error::from_string_literal("Native traffic lights reappeared after opening a tab");
     window.close_tab_without_keeping_it(1);
-    if (strip->isVisible() || !window.toolbar().isVisible())
-        return Error::from_string_literal("Single-tab mode failed to retain the address toolbar");
+    if (strip->isVisible() || window.toolbar().isVisible())
+        return Error::from_string_literal("Single-tab mode left a toolbar visible");
     view.setFocus();
     tools_key(view, "l");
     if (!QTest::qWaitFor([&] { return snapshot->hasFocus() && snapshot->toPlainText().contains("form.html"); }, 4000))
@@ -453,7 +490,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             auto frame = window.grab();
             auto scale = frame.devicePixelRatio();
             auto bottom = qRound(status->mapTo(&window, QPoint()).y() * scale);
-            if (!frame.copy(0, 0, frame.width(), qRound(window.toolbar().mapTo(&window, QPoint(0, window.toolbar().height())).y() * scale)).save(output + "-tabs.png")
+            if (!frame.copy(0, 0, frame.width(), qRound(strip->mapTo(&window, QPoint(0, strip->height())).y() * scale)).save(output + "-tabs.png")
                 || !frame.copy(0, bottom, frame.width(), frame.height() - bottom).save(output + "-palette.png"))
                 return Error::from_string_literal("Could not save hidden window preview");
         }

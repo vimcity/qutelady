@@ -2,6 +2,8 @@
 
 Open the packaged `/Applications/Ladybird Keyboard.app` in Finder. Finder identifies the app as **Ladybird Keyboard**. A normal launch uses a separate profile under `LadybirdKeyboard/Profiles`. For a disposable session, launch the executable in `Contents/MacOS` with `--temporary-profile`. Passing `--no-keyboard-navigation` turns off the keyboard layer for that run.
 
+The default horizontal layout shows only the page and a bottom line with the keyboard mode and site origin. A compact tab strip appears with two or more tabs. Drag the status line to move the window. Press `,c` or right-click the status line and choose **Toggle Browser Controls** to show the toolbar and window buttons in this window. Repeat to hide them. Command-L opens the address prompt at the bottom in minimal mode. Vertical layouts keep Ladybird’s sidebar controls.
+
 Type `:help` and press Enter to search your active shortcuts by key or action. [See the full comparison](KeyboardCoverage.md) for differences from qutebrowser. Use physical Control on macOS. Numeric counts include `3j`, `50G`, `2J`, `3T`, and `2gm`.
 
 | Keys in a page | Action |
@@ -42,6 +44,7 @@ Type `:help` and press Enter to search your active shortcuts by key or action. [
 | `:open -b URL` | Open a background tab. The same prompt searches bookmarks and history |
 | `gt`, `g0`, `g$` | Pick a tab, go to the first tab, or go to the last by position |
 | `gC`, `gJ`, `gK` | Clone the tab or move it one position right or left |
+| `,c` | Toggle browser controls in this window (`:chrome-toggle`) |
 | `,h` | Hide the tab strip in this window. Press again to show tabs whenever two or more are open. In vertical layouts this controls the tab list inside the sidebar |
 | `+`, `-`, `=` | Zoom in, zoom out, reset to 100% |
 | `R`, `gf`, `:tab-mute` | Reload bypassing the cache, view source, toggle page audio |

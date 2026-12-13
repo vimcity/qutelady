@@ -681,6 +681,13 @@ static TabLayoutChoice tab_layout_choice(WebView::TabSettings const& tab_setting
 void BrowserWindow::initialize_window_context_menu()
 {
     m_window_context_menu = new QMenu(this);
+    if (Application::browser_options().vim_navigation) {
+        auto* controls = m_window_context_menu->addAction(tr("Toggle Browser Controls"));
+        connect(controls, &QAction::triggered, m_tabs_container, &TabWidget::toggle_keyboard_chrome);
+        connect(m_window_context_menu, &QMenu::aboutToShow, this, [controls] {
+            controls->setVisible(!Application::settings().tab_settings().vertical_tabs_enabled);
+        });
+    }
 
     auto* new_tab_action = m_window_context_menu->addAction("New &Tab");
     QObject::connect(new_tab_action, &QAction::triggered, this, &BrowserWindow::open_new_tab);
@@ -2174,6 +2181,8 @@ bool BrowserWindow::event(QEvent* event)
     if (event->type() == QEvent::Show) {
         hide_appkit_window_title(*this);
         offset_appkit_window_controls(*this, NATIVE_WINDOW_CONTROL_X_OFFSET, NATIVE_WINDOW_CONTROL_Y_OFFSET);
+        if (m_tabs_container->minimal_chrome())
+            set_appkit_window_controls_hidden(*this, true);
     }
     // NB: Qt sends this right after it sets the native title, which also puts the controls back in their default place.
     if (event->type() == QEvent::WindowTitleChange)
@@ -2184,11 +2193,12 @@ bool BrowserWindow::event(QEvent* event)
             QTimer::singleShot(0, this, [this] {
                 hide_appkit_window_title(*this);
                 offset_appkit_window_controls(*this, NATIVE_WINDOW_CONTROL_X_OFFSET, NATIVE_WINDOW_CONTROL_Y_OFFSET);
+                if (m_tabs_container->minimal_chrome())
+                    set_appkit_window_controls_hidden(*this, true);
             });
         }
     }
 #endif
-
     if (event->type() == QEvent::WindowActivate) {
         Application::the().set_active_window(*this);
         Application::the().report_active_view();
