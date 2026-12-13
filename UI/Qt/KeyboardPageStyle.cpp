@@ -28,7 +28,7 @@ static constexpr Palette palettes[] = {
     { "kanagawa", "#1f1f28", "#2a2a37", "#dcd7ba", "#c8c093", "#7e9cd8", "#54546d", "#957fb8" },
     { "tokyo-night", "#24283b", "#292e42", "#c0caf5", "#a9b1d6", "#7aa2f7", "#565f89", "#bb9af7" },
     { "everforest", "#2d353b", "#374145", "#d3c6aa", "#b4b9a2", "#a7c080", "#56635f", "#d699b6" },
-    { "nord", "#2e3440", "#3b4252", "#eceff4", "#d8dee9", "#88c0d0", "#4c566a", "#b48ead" },
+    { "nord", "#2e3440", "#3b4252", "#eceff4", "#d8dee9", "#b5baff", "#4c566a", "#b48ead" },
     { "mocha", "#1e1e2e", "#313244", "#cdd6f4", "#bac2de", "#89b4fa", "#585b70", "#cba6f7" },
 };
 

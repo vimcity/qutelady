@@ -2207,6 +2207,23 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
         return cancel_drag_and_drop_event(m_last_known_mouse_visual_viewport_position.value_or({}), m_last_known_mouse_screen_position, UIEvents::MouseButton::Primary, m_last_known_mouse_buttons, modifiers);
 
     auto handle_delete_key = [&](InputEventsTarget& target) -> Optional<EventResult> {
+#if defined(AK_OS_MACOS)
+        if (key == UIEvents::KeyCode::Key_Backspace && modifiers == UIEvents::Mod_Super) {
+            auto document = m_navigable->active_document();
+            auto has_selection = [&] {
+                if (auto* control = document->focused_area() ? as_if<HTML::FormAssociatedTextControlElement>(*document->focused_area()) : nullptr)
+                    return control->selection_start() != control->selection_end();
+                auto selection = document->get_selection();
+                return selection && !selection->is_collapsed();
+            };
+            if (!has_selection())
+                target.move_cursor_to_start_of_current_line(InputEventsTarget::CollapseSelection::No);
+            // At column zero a plain backspace would join the preceding line.
+            if (!has_selection() || document != m_navigable->active_document() || document->active_input_events_target() != &target)
+                return EventResult::Handled;
+            return handle_text_editing_command({ .type = TextEditingCommand::Type::DeleteBackward });
+        }
+#endif
         // Backspace and Delete with the platform's word modifier delete a word.
         if ((modifiers & UIEvents::Mod_PlatformWordJump) && (key == UIEvents::KeyCode::Key_Backspace || key == UIEvents::KeyCode::Key_Delete)) {
             auto type = key == UIEvents::KeyCode::Key_Backspace ? TextEditingCommand::Type::DeleteWordBackward : TextEditingCommand::Type::DeleteWordForward;

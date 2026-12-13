@@ -220,6 +220,7 @@ public:
         setObjectName("keyboardOmnibar");
 #if defined(AK_OS_MACOS)
         // The page lives on its own IOSurface. Match the Find bar's native stacking.
+        setAttribute(Qt::WA_TranslucentBackground);
         setAttribute(Qt::WA_DontCreateNativeAncestors);
         setAttribute(Qt::WA_NativeWindow);
 #endif
@@ -241,8 +242,9 @@ public:
             top = QColor::fromRgbF(top.redF() * .78 + tint.redF() * .22, top.greenF() * .78 + tint.greenF() * .22, top.blueF() * .78 + tint.blueF() * .22);
             surface.setFinalStop(width() * .6, height());
         }
-        top.setAlpha(glass ? 213 : 255);
-        base.setAlpha(glass ? 225 : 255);
+        bool native_glass = glass && property("quteladyNativeGlass").toBool();
+        top.setAlpha(native_glass ? 38 : glass ? 213 : 255);
+        base.setAlpha(native_glass ? 48 : glass ? 225 : 255);
         surface.setColorAt(0, top);
         surface.setColorAt(1, base);
         painter.setPen(QColor(255, 255, 255, glass ? 100 : 48));
@@ -306,6 +308,7 @@ void KeyboardPalette::update_style()
     if (!m_panel)
         return;
 
+    m_panel->setProperty("quteladyGlass", theme.omnibar == "glass" && !Theme::has_increased_contrast());
     m_row_height = 0;
     auto field_font = font();
     field_font.setPixelSize(theme.active() ? qMax(17, theme.status_size) : 17);
@@ -516,22 +519,24 @@ void KeyboardPalette::refresh()
         if (verb == "bookmark-load")
             prefix.replace("bookmark-load", "open");
         QSet<QString> seen;
-        auto add_url = [&](QString const& source, String const& title, String const& address, bool history = false) {
+        auto add_url = [&](QString const& source, String const& title, String const& address, Optional<ByteBuffer> const& png, bool history = false) {
             auto url = qstring_from_ak_string(address);
             if (!seen.contains(url)) {
                 seen.insert(url);
                 add_row(source + "   " + qstring_from_ak_string(title) + "   " + url, prefix + url);
                 auto* item = m_rows->item(m_rows->count() - 1);
+                auto icon = png.has_value() ? favicon_from_png(png->bytes(), 16) : QIcon {};
+                item->setIcon(icon.isNull() ? create_chrome_icon(ChromeIcon::Globe, m_rows->palette()) : icon);
                 item->setData(Qt::UserRole + 1, url);
                 item->setData(Qt::UserRole + 2, history);
             }
         };
         auto needle = ak_string_from_qstring(query);
         for (auto const& mark : Application::bookmarks().suggestions_for(needle, 12))
-            add_url(tr("Bookmark"), mark.title.value_or(String {}), mark.text);
+            add_url(tr("Bookmark"), mark.title.value_or(String {}), mark.text, mark.favicon_png);
         if (verb == "open" && browser->is_private() == WebView::IsPrivate::No) {
             for (auto const& entry : Application::history_store().list_entries(needle, 0, 20))
-                add_url(tr("History"), entry.title.value_or(String {}), entry.url, true);
+                add_url(tr("History"), entry.title.value_or(String {}), entry.url, entry.favicon_png, true);
         }
     }
     auto const& theme = Theme::keyboard_theme();

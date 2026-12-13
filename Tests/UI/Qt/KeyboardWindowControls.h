@@ -6,3 +6,4 @@
 
 class QWidget;
 bool keyboard_window_controls_match(QWidget&, bool hidden);
+bool keyboard_glass_matches(QWidget&, bool requested);

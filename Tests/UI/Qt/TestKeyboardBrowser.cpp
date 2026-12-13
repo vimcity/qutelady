@@ -5,9 +5,12 @@
 #include <LibCore/System.h>
 #include <LibMain/Main.h>
 #include <LibWebCommon/WebView/Utilities.h>
+#include <LibWebView/FaviconStore.h>
 #include <LibWebView/HistoryStore.h>
 #include <QApplication>
+#include <QBuffer>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
@@ -84,8 +87,20 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     auto url = ak_url_from_qurl(QUrl::fromLocalFile(fixture.filePath("home.html")));
     auto app = TRY(Ladybird::Application::create(arguments));
     Ladybird::ChromeStyle::install_application_style();
-    auto& window = app->new_window({ url.release_value() }, app->configuration_for_new_window(),
+    auto& window = app->new_window({}, app->configuration_for_new_window(),
         Ladybird::BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, Ladybird::ShowWindow::No);
+    Vector<Ladybird::RestoredSessionTab> restored;
+    for (int i = 0; i < 4; ++i) {
+        auto page = i == 0 ? *url : Ladybird::Application::settings().new_tab_page_url();
+        auto id = TRY(Ladybird::Application::session_store(WebView::IsPrivate::No).tab_opened({
+            .window_id = window.session_window_id(),
+            .initial_url = page,
+            .insertion_index = i,
+            .is_active = i == 0 ? Ladybird::SessionStore::IsActive::Yes : Ladybird::SessionStore::IsActive::No,
+        }));
+        restored.append(Ladybird::RestoredSessionTab { id, page, false });
+    }
+    window.restore_tabs(restored, 0);
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.setAttribute(Qt::WA_ShowWithoutActivating);
     window.show();
@@ -99,6 +114,25 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     };
     if (!ready("Home") || !view.hasFocus() || !view.isActiveWindow())
         return Error::from_string_literal("Local fixture or hidden Qt focus unavailable");
+    for (auto index : { 1, 2, 3, 2, 1, 0, 3, 0 }) {
+        auto* expected = window.tab_at(index);
+        auto forward = (window.tab_index(window.current_tab()) + 1) % 4 == index;
+        auto* focused = QApplication::focusWidget();
+        if (!focused)
+            return Error::from_string_literal("Restored tab lost keyboard focus");
+        QElapsedTimer timer;
+        timer.start();
+        key(*focused, forward ? Qt::Key_J : Qt::Key_K, forward ? "J" : "K", Qt::ShiftModifier);
+        if (!QTest::qWaitFor([&] { return window.current_tab() == expected && expected->view().hasFocus(); }, 2000)) {
+            auto* owner = QApplication::focusWidget();
+            warnln("target {} current {} focus {}", index, window.tab_index(window.current_tab()), owner ? owner->metaObject()->className() : "null");
+            return Error::from_string_literal("Restored tab did not accept Shift-J/K");
+        }
+        outln("Restored tab {} in {} ms", index, timer.elapsed());
+    }
+    for (int i = 3; i > 0; --i)
+        window.close_tab_without_keeping_it(i);
+    outln("PASS repeated keyboard switching across restored tabs");
     auto* initial = window.current_tab();
     auto* mode = initial->findChild<QLabel*>("keyboardMode");
     if (!mode || mode->text() != "NORMAL" || !QTest::qWaitFor([&] {
@@ -364,6 +398,13 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     key(view, Qt::Key_D, "d");
     if (!ready("xd"))
         return Error::from_string_literal("Command letters did not reach the email input");
+#if defined(AK_OS_MACOS)
+    key(view, Qt::Key_Backspace, {}, Qt::ControlModifier);
+    key(view, Qt::Key_R, "r");
+    if (!ready("r"))
+        return Error::from_string_literal("Command-Backspace did not clear to beginning of input");
+    outln("PASS Command-Backspace in page input");
+#endif
     key(view, Qt::Key_Escape);
     if (!QTest::qWaitFor([&] { return !view.input_method_state().is_enabled; }, 5000))
         return Error::from_string_literal("Escape did not leave field");
@@ -594,6 +635,17 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             if (!panel->grab().save(output + "-" + mode + "-omnibar.png"))
                 return Error::from_string_literal("Could not save floating preview");
         }
+#if defined(AK_OS_MACOS)
+        if (!keyboard_glass_matches(*panel, QString(mode) == "glass"))
+            return Error::from_string_literal("Native glass did not track floating presentation");
+        if (panel->property("quteladyNativeGlass").toBool())
+            outln("PASS AppKit native glass attached to the omnibar");
+        editor->setText("before after");
+        editor->setCursorPosition(7);
+        key(*editor, Qt::Key_Backspace, {}, Qt::ControlModifier);
+        if (editor->text() != "after")
+            return Error::from_string_literal("Command-Backspace did not preserve the suffix");
+#endif
         auto old_size = window.size();
         window.resize(540, 390);
         QTest::qWait(100);
@@ -767,6 +819,16 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     auto history_url = ak_url_from_qurl(QUrl("https://palette-history.example/fixture"));
     auto bookmark_url = ak_url_from_qurl(QUrl("https://palette-bookmark.example/fixture"));
     Ladybird::Application::history_store().record_visit(*history_url, "Palette history fixture"_string);
+    QImage icon_fixture(16, 16, QImage::Format_ARGB32);
+    icon_fixture.fill(QColor("#b298fa"));
+    QBuffer icon_data;
+    if (!icon_data.open(QIODevice::WriteOnly) || !icon_fixture.save(&icon_data, "PNG"))
+        return Error::from_string_literal("Cannot encode fixture favicon");
+    auto hash = Ladybird::Application::favicon_store(WebView::IsPrivate::No).add_favicon(
+        TRY(ByteBuffer::copy(icon_data.data().constData(), icon_data.data().size())));
+    if (!hash.has_value())
+        return Error::from_string_literal("Cannot store fixture favicon");
+    Ladybird::Application::history_store().update_favicon(*history_url, *hash);
     Ladybird::Application::bookmarks().add_bookmark({ *bookmark_url, "Palette bookmark fixture"_string, {} });
     first->view().setFocus();
     key(first->view(), Qt::Key_O, "o");
@@ -775,6 +837,12 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     editor->setText("open palette-");
     if (!QTest::qWaitFor([&] { return rows->isVisible() && rows->count() == 2; }, 3000))
         return Error::from_string_literal("Expected history and bookmark results");
+    if (rows->item(0)->icon().isNull() || rows->item(1)->icon().isNull())
+        return Error::from_string_literal("Missing history or bookmark icons");
+    auto icon_image = rows->item(1)->icon().pixmap(16, 16).toImage();
+    if (icon_image.pixelColor(icon_image.width() / 2, icon_image.height() / 2) != QColor("#b298fa"))
+        return Error::from_string_literal("History row did not use the cached PNG");
+    outln("PASS exact cached favicon in history results");
     auto results_height = rows->height();
     key(*editor, Qt::Key_Tab);
     editor->setText("open palette-no-match");

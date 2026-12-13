@@ -165,6 +165,7 @@
 @end
 
 @interface LadybirdShadowView : NSView
+@property(nonatomic, assign) NSView* glassBackdrop; // Retained by the subview hierarchy.
 @end
 
 @implementation LadybirdShadowView
@@ -1046,6 +1047,34 @@ void AppKitViewShadow::follow(QWidget& widget, QMargins const& room, qreal corne
     caster.cornerRadius = corner_radius;
     auto* fill = CGColorCreateSRGB(fill_color.redF(), fill_color.greenF(), fill_color.blueF(), fill_color.alphaF());
     caster.backgroundColor = fill;
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+    if (@available(macOS 26.0, *)) {
+        // This view follows the native Qt surface above the page's IOSurface. Keep the
+        // controls in Qt so the glass cannot intercept typing, clicks or accessibility.
+        bool glass = widget.property("quteladyGlass").toBool()
+            && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+        auto* shadow_view = static_cast<LadybirdShadowView*>(view);
+        auto* effect = static_cast<NSGlassEffectView*>(shadow_view.glassBackdrop);
+        if (glass) {
+            if (!effect) {
+                effect = [[[NSGlassEffectView alloc] initWithFrame:caster_frame] autorelease];
+                effect.style = NSGlassEffectViewStyleRegular;
+                effect.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+                effect.tintColor = [NSColor colorWithSRGBRed:0.52 green:0.43 blue:0.84 alpha:0.12];
+                [view addSubview:effect];
+                shadow_view.glassBackdrop = effect;
+            }
+            effect.cornerRadius = corner_radius;
+            effect.frame = caster_frame;
+            effect.hidden = NO;
+            caster.backgroundColor = nullptr;
+        } else {
+            effect.hidden = YES;
+        }
+        if (widget.property("quteladyNativeGlass").toBool() != glass)
+            widget.setProperty("quteladyNativeGlass", glass);
+    }
+#endif
     CGColorRelease(fill);
     auto* shadow = CGColorCreateSRGB(shadow_color.redF(), shadow_color.greenF(), shadow_color.blueF(), shadow_color.alphaF());
     caster.shadowColor = shadow;

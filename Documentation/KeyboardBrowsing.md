@@ -37,7 +37,7 @@ Type `:help` and press Enter to search your active shortcuts by key or action. [
 
 ## Everyday navigation
 
-New tabs start in normal mode. Use Shift-J and Shift-K to switch immediately, even on the new tab page. Press `o` or Command-L to start typing an address. Escape returns to the page.
+New tabs start in normal mode. Restored tabs create their page on first selection so subsequent keyboard commands reach it. Use Shift-J and Shift-K to switch immediately, even on the new tab page. Press `o` or Command-L to start typing an address. Escape returns to the page.
 
 | Keys or command | Action |
 | --- | --- |
@@ -56,6 +56,8 @@ New tabs start in normal mode. Use Shift-J and Shift-K to switch immediately, ev
 
 Save-and-close requires a successful write and uses Ladybird’s regular window-close checks. The named list contains web URLs and restores through `:sl`. Command recall keeps the latest fifty entries in memory per tab and clears them when the tab closes.
 
+On macOS, Command-Backspace deletes selected text or deletes back to the beginning of the current line.
+
 ## Use the palette
 
 ![Matte omnibar](Images/qutelady-omnibar.png)
@@ -65,12 +67,12 @@ In normal mode, press `,o` (comma then lowercase o) to switch between docked and
 | Command | Presentation |
 | --- | --- |
 | `:omnibar matte` | Raised, opaque panel centered near the top of the page |
-| `:omnibar glass` | The same floating panel with a translucent gradient and a brighter edge |
+| `:omnibar glass` | Native AppKit glass on macOS 26 or newer with a tinted fallback on other systems |
 | `:omnibar docked` | Original bottom command line with results above it (default) |
 
 The setting is saved independently from the browser and page themes. To configure it by hand, add `"omnibar": "matte"`, `"glass"` or `"docked"` in `theme.json` and press `,r`. The floating panel keeps the page size unchanged. Escape returns focus to the page. Clicking outside the panel dismisses it. Reduced motion disables the short opening slide.
 
-Press Tab or Down to select a result, Shift-Tab or Up to go backwards, Enter to accept, and Escape to return to the page. You can also click a row. Ctrl-Tab switches between bookmarks and history. Ctrl-Return opens a selected URL in the background while keeping the picker open. Ctrl-D or Shift-Delete removes a selected history entry. Without a selected row, Enter runs exactly what you typed. In `:open`, search terms use the search engine selected in Ladybird's settings. Bookmark and history suggestions are local. Private windows exclude normal history. The built-in `:history`, `:bookmarks`, `:downloads` and `:settings` commands open their browser pages.
+Press Tab or Down to select a result, Shift-Tab or Up to go backwards, Enter to accept, and Escape to return to the page. You can also click a row. Ctrl-Tab switches between bookmarks and history. Ctrl-Return opens a selected URL in the background while keeping the picker open. Ctrl-D or Shift-Delete removes a selected history entry. Without a selected row, Enter runs exactly what you typed. In `:open`, search terms use the search engine selected in Ladybird's settings. Bookmark and history suggestions use locally cached favicons, with a globe for missing icons. No favicon requests are sent while typing. Private windows exclude normal history. The built-in `:history`, `:bookmarks`, `:downloads` and `:settings` commands open their browser pages.
 
 Type `:run ` to list installed executable userscripts. Type `:quickmark-save project name` to name the current page. Use `:qma https://example.org/docs Project docs` to save an explicit URL. The quickmark picker accepts spaces in names. It reads the qutebrowser quickmarks format from a file named `quickmarks` beside `keyboard.json` (one name, a space and an HTTP(S) URL per line). To import, copy your own quickmarks file into that profile before adding entries. Duplicate names are rejected when saving from the browser.
 

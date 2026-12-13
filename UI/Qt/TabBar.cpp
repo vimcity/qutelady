@@ -3622,7 +3622,12 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
 
         // Showing a tab shows its waiting permission prompt, which is placed below the tab's location field, so the
         // field moves into the toolbar first.
-        m_toolbar->bind(as_if<Tab>(m_stacked_widget->widget(index)));
+        auto* next = as_if<Tab>(m_stacked_widget->widget(index));
+        // Build a restored tab's page before QStackedWidget transfers keyboard focus.
+        // Otherwise the empty Tab shell takes the first switch and has no key handler.
+        if (next && Application::browser_options().vim_navigation && !next->is_loaded())
+            next->ensure_loaded();
+        m_toolbar->bind(next);
 
         if (index >= 0 && index < m_stacked_widget->count())
             m_stacked_widget->setCurrentIndex(index);

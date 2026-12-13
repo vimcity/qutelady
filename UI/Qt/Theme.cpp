@@ -467,10 +467,10 @@ QString load_keyboard_theme(QString const& config_path, QString const& preset)
         next.colors["toolbar.bg"] = "#24252e";
         next.colors["toolbar.fg"] = "#eeeef6";
         next.colors["statusbar.normal.bg"] = "#202128";
-        next.colors["statusbar.normal.fg"] = "#9fe1c3";
-        next.colors["statusbar.insert.bg"] = "#adc8ff";
+        next.colors["statusbar.normal.fg"] = "#c8bbff";
+        next.colors["statusbar.insert.bg"] = "#c8bbff";
         next.colors["statusbar.caret.bg"] = "#edc58a";
-        next.colors["statusbar.selection.bg"] = "#d8b5fa";
+        next.colors["statusbar.selection.bg"] = "#f3b4d4";
         next.colors["statusbar.command.bg"] = "#2b2c37";
         next.colors["statusbar.command.fg"] = "#faf9ff";
         next.colors["completion.odd.bg"] = "#24252e";
