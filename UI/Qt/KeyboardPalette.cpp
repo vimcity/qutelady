@@ -224,7 +224,14 @@ public:
         setAttribute(Qt::WA_DontCreateNativeAncestors);
         setAttribute(Qt::WA_NativeWindow);
 #endif
-        cast_floating_shadow(*this, 16);
+        m_shadow = &cast_floating_shadow(*this, 16);
+    }
+
+    void set_opacity(qreal opacity)
+    {
+        set_floating_window_opacity(*this, opacity);
+        if (m_shadow)
+            set_floating_window_opacity(*m_shadow, opacity);
     }
 
     void paintEvent(QPaintEvent*) override
@@ -241,8 +248,8 @@ public:
         QLinearGradient surface(0, 0, 0, height());
         if (frosted) {
             painter.setCompositionMode(QPainter::CompositionMode_Source);
-            surface.setColorAt(0, QColor(65, 70, 94, 146));
-            surface.setColorAt(1, QColor(53, 58, 81, 158));
+            surface.setColorAt(0, QColor(89, 94, 106, 116));
+            surface.setColorAt(1, QColor(72, 77, 90, 128));
         } else {
             surface.setColorAt(0, base.lighter(118));
             surface.setColorAt(1, base);
@@ -276,6 +283,9 @@ public:
     }
 
     int field_height { 44 };
+
+private:
+    QPointer<QWidget> m_shadow;
 };
 
 void KeyboardPalette::update_style()
@@ -293,9 +303,12 @@ void KeyboardPalette::update_style()
             m_motion = new QVariantAnimation(this);
             m_motion->setDuration(145);
             m_motion->setEasingCurve(QEasingCurve::OutCubic);
-            m_motion->setStartValue(-9);
-            m_motion->setEndValue(0);
-            connect(m_motion, &QVariantAnimation::valueChanged, this, [this] { reposition(); });
+            m_motion->setStartValue(0.0);
+            m_motion->setEndValue(1.0);
+            connect(m_motion, &QVariantAnimation::valueChanged, this, [this](QVariant const& value) {
+                if (m_panel)
+                    static_cast<OmnibarPanel*>(m_panel)->set_opacity(value.toReal());
+            });
         }
     } else if (!floating && m_panel && isHidden()) {
         setParent(&m_tab);
@@ -330,14 +343,14 @@ void KeyboardPalette::update_style()
                                   "QScrollBar::handle:vertical { background: rgba(150,150,165,115); border-radius: 3px; min-height: 18px; }"
                                   "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
                                   "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }")
-                              .arg(color("completion.fg", QPalette::Text), frosted ? QString("rgba(217,220,255,25)") : color("tabs.hover.bg", QPalette::AlternateBase),
-                                  frosted ? QString("rgba(211,216,255,49)") : color("completion.selected.bg", QPalette::Highlight), color("completion.selected.fg", QPalette::HighlightedText)));
+                              .arg(color("completion.fg", QPalette::Text), frosted ? QString("rgba(239,242,250,23)") : color("tabs.hover.bg", QPalette::AlternateBase),
+                                  frosted ? QString("rgba(239,242,250,48)") : color("completion.selected.bg", QPalette::Highlight), color("completion.selected.fg", QPalette::HighlightedText)));
     m_panel->update();
 }
 
 void KeyboardPalette::reposition()
 {
-    if (!m_panel || isHidden())
+    if (!m_panel)
         return;
     auto width = qMin(720, qMax(1, m_tab.width() - 32));
     auto field = qMax(44, fontMetrics().height() + 16);
@@ -345,7 +358,7 @@ void KeyboardPalette::reposition()
     auto space = qMax(0, m_tab.height() - field - 48);
     auto results = m_rows->isHidden() ? 0 : qMin(space, m_results_height);
     auto height = field + 14 + (results ? results + 7 : 0);
-    auto y = qBound(0, m_tab.height() / 6 + m_motion->currentValue().toInt(), qMax(0, m_tab.height() - height - 12));
+    auto y = qBound(0, m_tab.height() / 6, qMax(0, m_tab.height() - height - 12));
     m_panel->setGeometry((m_tab.width() - width) / 2, y, width, height);
     setGeometry(47, 7, qMax(1, width - (width > 200 ? 114 : 62)), field);
     m_rows->setFixedHeight(results);
@@ -370,24 +383,24 @@ bool KeyboardPalette::eventFilter(QObject* object, QEvent* event)
 
 void KeyboardPalette::begin(QString const& initial)
 {
-    if (isHidden()) {
-        if ((Theme::keyboard_theme().omnibar != "docked") != (m_panel != nullptr))
-            update_style();
-        if (m_panel) {
-            qApp->installEventFilter(this);
-            m_motion->stop();
-            m_motion->setCurrentTime(m_motion->duration());
-            if (!SystemAppearance::prefers_reduced_motion())
-                m_motion->start();
-        }
-    }
+    bool opening = isHidden();
+    if (opening && (Theme::keyboard_theme().omnibar != "docked") != (m_panel != nullptr))
+        update_style();
     m_history_position = m_history.size();
     m_history_draft.clear();
     setText(initial);
-    show();
+    // Size the hidden surface before revealing it, even when the last picker had rows.
     refresh();
+    show();
     if (m_panel) {
+        bool fade = opening && !SystemAppearance::prefers_reduced_motion();
+        if (opening) {
+            qApp->installEventFilter(this);
+            static_cast<OmnibarPanel*>(m_panel)->set_opacity(fade ? 0.0 : 1.0);
+        }
         m_panel->show();
+        if (fade)
+            m_motion->start();
         m_panel->raise();
 #if defined(AK_OS_MACOS)
         round_appkit_view_corners(*m_panel, 16, QColor(255, 255, 255, 48));

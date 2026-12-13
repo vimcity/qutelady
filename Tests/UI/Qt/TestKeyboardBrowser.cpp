@@ -693,12 +693,26 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             return Error::from_string_literal("Floating Escape did not restore focus");
         window.resize(old_size);
         QTest::qWait(100);
+        for (bool shifted : { false, true }) {
+            key(first->view(), Qt::Key_B, shifted ? "B" : "b", shifted ? Qt::ShiftModifier : Qt::NoModifier);
+            if (!QTest::qWaitFor([&] { return panel->isVisible() && editor->hasFocus(); }, 3000)
+                || !editor->text().startsWith("quickmark-load ") || !rows->isHidden() || rows->count() || panel->height() != editor->height() + 14)
+                return Error::from_string_literal("Empty quickmarks opened with an expanded panel");
+            auto initial_geometry = panel->geometry();
+            QTest::qWait(180);
+            if (panel->geometry() != initial_geometry)
+                return Error::from_string_literal("Empty quickmarks moved during the opening fade");
+            key(*editor, Qt::Key_Escape);
+        }
     }
+    outln("PASS empty quickmarks open at the final size and position");
     for (auto expected : { "docked", "glass", "docked" }) {
         key(first->view(), Qt::Key_Comma, ",");
         key(first->view(), Qt::Key_O, "o");
         if (!QTest::qWaitFor([&] { return Ladybird::Theme::keyboard_theme().omnibar == expected; }, 3000))
             return Error::from_string_literal("Omnibar toggle lost last style");
+        if (status->text() != "NORMAL")
+            return Error::from_string_literal("Omnibar toggle obscured the mode pill");
     }
     outln("PASS mode pill, tab icons and comma-o omnibar toggle");
     command("help");

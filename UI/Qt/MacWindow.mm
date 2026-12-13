@@ -1060,7 +1060,6 @@ void AppKitViewShadow::follow(QWidget& widget, QMargins const& room, qreal corne
                 effect = [[[NSGlassEffectView alloc] initWithFrame:caster_frame] autorelease];
                 effect.style = NSGlassEffectViewStyleRegular;
                 effect.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
-                effect.tintColor = [NSColor colorWithSRGBRed:0.52 green:0.43 blue:0.84 alpha:0.12];
                 [view addSubview:effect];
                 shadow_view.glassBackdrop = effect;
             }
@@ -1079,9 +1078,10 @@ void AppKitViewShadow::follow(QWidget& widget, QMargins const& room, qreal corne
     auto* shadow = CGColorCreateSRGB(shadow_color.redF(), shadow_color.greenF(), shadow_color.blueF(), shadow_color.alphaF());
     caster.shadowColor = shadow;
     CGColorRelease(shadow);
-    caster.shadowOpacity = 1;
+    bool omnibar = widget.objectName() == "keyboardOmnibar";
+    caster.shadowOpacity = omnibar ? 0.75 : 1;
     caster.shadowRadius = blur_radius;
-    caster.shadowOffset = CGSizeMake(0, -y_offset);
+    caster.shadowOffset = CGSizeMake(0, omnibar ? -5 : -y_offset);
     auto* shadow_path = CGPathCreateWithRoundedRect(CGRectMake(0, 0, caster_frame.size.width, caster_frame.size.height), corner_radius, corner_radius, nullptr);
     caster.shadowPath = shadow_path;
     CGPathRelease(shadow_path);
