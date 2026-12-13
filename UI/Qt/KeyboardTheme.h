@@ -17,6 +17,7 @@ namespace Ladybird::Theme {
 struct KeyboardTheme {
     QString preset { "native" };
     QString omnibar { "docked" };
+    QString floating_style { "matte" };
     QString family { "JetBrains Mono" };
     int tabs_size { 14 };
     int status_size { 18 };

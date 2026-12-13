@@ -7,6 +7,7 @@
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserWindow.h>
+#include <UI/Qt/Icon.h>
 #include <UI/Qt/KeyboardBindings.h>
 #include <UI/Qt/KeyboardPageStyle.h>
 #include <UI/Qt/KeyboardPalette.h>
@@ -177,6 +178,7 @@ KeyboardPalette::KeyboardPalette(Tab& tab, QBoxLayout& layout, std::function<voi
     setAccessibleName(tr("Browser command"));
     setPlaceholderText(tr("Command"));
     m_rows->setObjectName("keyboardResults");
+    m_rows->setIconSize(QSize(16, 16));
     m_rows->setAccessibleName(tr("Command results"));
     m_rows->setFocusPolicy(Qt::NoFocus);
     m_rows->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -234,8 +236,13 @@ public:
         painter.setRenderHint(QPainter::Antialiasing);
         QLinearGradient surface(0, 0, 0, height());
         auto top = base.lighter(glass ? 145 : 118);
-        top.setAlpha(glass ? 228 : 255);
-        base.setAlpha(glass ? 236 : 255);
+        if (glass) {
+            auto tint = theme.active() ? theme.color("statusbar.insert.bg") : palette().color(QPalette::Highlight);
+            top = QColor::fromRgbF(top.redF() * .78 + tint.redF() * .22, top.greenF() * .78 + tint.greenF() * .22, top.blueF() * .78 + tint.blueF() * .22);
+            surface.setFinalStop(width() * .6, height());
+        }
+        top.setAlpha(glass ? 213 : 255);
+        base.setAlpha(glass ? 225 : 255);
         surface.setColorAt(0, top);
         surface.setColorAt(1, base);
         painter.setPen(QColor(255, 255, 255, glass ? 100 : 48));
@@ -400,6 +407,10 @@ void KeyboardPalette::dismiss()
 void KeyboardPalette::add_row(QString const& label, QString const& command, Tab* target)
 {
     auto* item = new QListWidgetItem(label, m_rows);
+    if (target) {
+        auto icon = target->tab_icon();
+        item->setIcon(icon.isNull() ? create_chrome_icon(ChromeIcon::Globe, m_rows->palette()) : icon);
+    }
     item->setData(Qt::UserRole, command);
     m_targets.append(target);
 }
@@ -476,8 +487,10 @@ void KeyboardPalette::refresh()
     } else if (verb == "tab" && browser) {
         for (int i = 0; i < browser->tab_count(); ++i) {
             auto* tab = browser->tab_at(i);
-            auto label = QString("%1   %2   %3").arg(i + 1).arg(tab->title(), qstring_from_ak_string(tab->url().serialize()));
-            if (matches(label))
+            auto url = QUrl(qstring_from_ak_string(tab->url().serialize())).adjusted(QUrl::RemoveUserInfo);
+            auto location = url.isLocalFile() ? url.fileName() : url.host();
+            auto label = QString("%1   %2   %3").arg(i + 1).arg(tab->title(), location);
+            if (matches(label) || matches(url.toString()))
                 add_row(label, prefix + QString::number(i + 1), tab);
         }
     } else if (verb == "run") {

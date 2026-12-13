@@ -70,7 +70,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
     QTemporaryDir fixture;
     if (!fixture.isValid() || !write_page(fixture.filePath("home.html"), "<title>Home</title><style>body{height:4000px}</style><a href='form.html'>Form</a><script>addEventListener('scroll',()=>document.title='offset '+scrollY);addEventListener('keydown',event=>{if(event.key==='x') document.title='Page received x';})</script>")
-        || !write_page(fixture.filePath("form.html"), R"(<title>Form</title><input type=email oninput="document.title=this.value">
+        || !write_page(fixture.filePath("form.html"), R"(<title>Form</title><input type=email oninput="document.title=this.value" onkeydown="if(event.key==='Escape')event.preventDefault();">
             <input type=password oninput="document.title='Password '+this.value.length">
             <div contenteditable oninput="document.title='Editor '+this.textContent">edit</div>)"))
         return Error::from_string_literal("Could not write fixture");
@@ -367,6 +367,11 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     key(view, Qt::Key_Escape);
     if (!QTest::qWaitFor([&] { return !view.input_method_state().is_enabled; }, 5000))
         return Error::from_string_literal("Escape did not leave field");
+    key(view, Qt::Key_T, "T", Qt::ShiftModifier);
+    if (!QTest::qWaitFor([&] { return address_prompt->hasFocus() && address_prompt->text() == "tab "; }, 3000))
+        return Error::from_string_literal("Shift-T not restored after page-cancelled Escape");
+    key(*address_prompt, Qt::Key_Escape);
+    outln("PASS page-cancelled Escape releases focus and restores Shift-T");
     select_hint(view, Qt::Key_S, "s");
     if (!QTest::qWaitFor([&] { return view.input_method_state().is_sensitive; }, 5000))
         return Error::from_string_literal("Hint did not focus password");
@@ -421,6 +426,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             return total == home->height();
         }, 3000))
         return Error::from_string_literal("Tab picker failed to leave the remaining height to the page");
+    if (rows->item(0)->icon().isNull())
+        return Error::from_string_literal("Missing docked tab icon");
     auto* home_mode = home->findChild<QLabel*>("keyboardMode");
     if (!home_mode || home_mode->text() != "NORMAL")
         return Error::from_string_literal("Palette focus was reported as insert mode");
@@ -531,6 +538,21 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     command("theme matte");
     key(first->view(), Qt::Key_I, "i");
     key(first->view(), Qt::Key_Escape);
+    QTest::qWait(60);
+    auto normal_size = status->size();
+    QSet<QString> pills { status->styleSheet() };
+    for (auto letter : { 'i', 'v', 'v' }) {
+        key(first->view(), letter == 'i' ? Qt::Key_I : Qt::Key_V, QString(QChar(letter)));
+        QTest::qWait(60);
+        if (status->size() != normal_size)
+            return Error::from_string_literal("Mode pill moved");
+        pills.insert(status->styleSheet());
+        if (letter == 'i')
+            key(first->view(), Qt::Key_Escape);
+    }
+    key(first->view(), Qt::Key_Escape);
+    if (Ladybird::Theme::keyboard_theme().active() && pills.size() != 4)
+        return Error::from_string_literal("Expected four distinct mode colors");
     if (Ladybird::Theme::keyboard_theme().preset != "matte" || !window.windowTitle().contains("qutelady"))
         return Error::from_string_literal("Matte preset or window identity missing");
     command("help");
@@ -558,12 +580,14 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             return Error::from_string_literal("Floating tab picker failed to open");
         key(*editor, Qt::Key_Tab);
         QTest::qWait(200);
-        if (rows->currentRow() != 0 || first->view().height() != page_height || !first->rect().contains(panel->geometry())
+        if (rows->currentRow() != 0 || rows->item(0)->icon().isNull() || first->view().height() != page_height || !first->rect().contains(panel->geometry())
             || qAbs(panel->geometry().center().x() - first->rect().center().x()) > 1 || rows->y() < editor->geometry().bottom())
             return Error::from_string_literal("Floating palette layout or selection failed");
         if (!rows->viewport()->rect().contains(rows->visualItemRect(rows->item(rows->count() - 1))))
             return Error::from_string_literal("Floating tab list clips its last row");
         if (auto output = qEnvironmentVariable("KEYBOARD_THEME_PREVIEW"); !output.isEmpty()) {
+            if (!panel->grab().save(output + "-" + mode + "-tabs-picker.png"))
+                return Error::from_string_literal("Could not save picker preview");
             editor->setText("omnibar ");
             key(*editor, Qt::Key_Tab);
             QTest::qWait(100);
@@ -588,7 +612,13 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         window.resize(old_size);
         QTest::qWait(100);
     }
-    command("omnibar docked");
+    for (auto expected : { "docked", "glass", "docked" }) {
+        key(first->view(), Qt::Key_Comma, ",");
+        key(first->view(), Qt::Key_O, "o");
+        if (!QTest::qWaitFor([&] { return Ladybird::Theme::keyboard_theme().omnibar == expected; }, 3000))
+            return Error::from_string_literal("Omnibar toggle lost last style");
+    }
+    outln("PASS mode pill, tab icons and comma-o omnibar toggle");
     command("help");
     if (editor->parentWidget() != first || !rows->isVisible() || !editor->hasFocus())
         return Error::from_string_literal("Could not restore docked palette");
@@ -829,7 +859,11 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
                 socket->readAll();
                 socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n"
                               "<style>body{background-color:white!important}</style><body>Read me"
-                              "<script>setInterval(()=>{document.title=getComputedStyle(document.body).backgroundColor},50)</script>");
+                              "<textarea style='background:transparent'></textarea>"
+                              "<a href='#' role='button' style='color:rgb(15,25,35);background:white'>Sign in</a>"
+                              "<script>setInterval(()=>{const style=s=>getComputedStyle(document.querySelector(s));"
+                              "document.title=style('textarea').backgroundColor==='rgba(0, 0, 0, 0)' && style('a').color==='rgb(15, 25, 35)'"
+                              "?style('body').backgroundColor:'control colors overwritten'},50)</script>");
                 socket->disconnectFromHost();
             });
         }
@@ -844,6 +878,9 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     set_theme("page-theme frappe");
     if (!Ladybird::KeyboardPageStyle::css(extra_url).contains("#303446")
         || !Ladybird::KeyboardPageStyle::css(QUrl("about:settings")).isEmpty()
+        || Ladybird::KeyboardPageStyle::css(QUrl("https://www.google.com")).contains("textarea")
+        || Ladybird::KeyboardPageStyle::css(QUrl("https://www.google.com")).contains("a:any-link")
+        || Ladybird::KeyboardPageStyle::css(QUrl("https://github.com")).contains("button")
         || !Ladybird::KeyboardPageStyle::css(QUrl("https://github.com")).contains("--bgColor-default")
         || Ladybird::KeyboardPageStyle::css(QUrl("https://github.com.example.org")).contains("--bgColor-default"))
         return Error::from_string_literal("Page theme scope failed");

@@ -385,15 +385,26 @@ QString load_keyboard_theme(QString const& config_path, QString const& preset)
         root = json.object();
         file.close();
     }
-    if (preset.startsWith("omnibar "))
-        root.insert("omnibar", preset.mid(8));
-    else if (!preset.isEmpty())
+    if (preset.startsWith("omnibar ")) {
+        auto mode = preset.mid(8);
+        if (mode == "toggle")
+            mode = s_keyboard.omnibar == "docked" ? s_keyboard.floating_style : "docked";
+        if (mode != "docked")
+            root.insert("omnibar.floating", mode);
+        else if (s_keyboard.omnibar != "docked")
+            root.insert("omnibar.floating", s_keyboard.omnibar);
+        root.insert("omnibar", mode);
+    } else if (!preset.isEmpty())
         root.insert("preset", preset);
     auto settings = root;
     if (root.contains("omnibar"))
         next.omnibar = root.take("omnibar").toString();
     if (next.omnibar != "docked" && next.omnibar != "matte" && next.omnibar != "glass")
         return "theme.json: omnibar must be docked, matte or glass";
+    if (root.contains("omnibar.floating"))
+        next.floating_style = root.take("omnibar.floating").toString();
+    if (next.floating_style != "matte" && next.floating_style != "glass")
+        return "theme.json: omnibar.floating must be matte or glass";
     if (root.contains("preset"))
         next.preset = root.take("preset").toString();
     if (next.preset != "matte" && next.preset != "native" && next.preset != "qute" && next.preset != "frappe")
@@ -456,8 +467,10 @@ QString load_keyboard_theme(QString const& config_path, QString const& preset)
         next.colors["toolbar.bg"] = "#24252e";
         next.colors["toolbar.fg"] = "#eeeef6";
         next.colors["statusbar.normal.bg"] = "#202128";
-        next.colors["statusbar.normal.fg"] = "#c4c6da";
-        next.colors["statusbar.insert.bg"] = "#b6c6fd";
+        next.colors["statusbar.normal.fg"] = "#9fe1c3";
+        next.colors["statusbar.insert.bg"] = "#adc8ff";
+        next.colors["statusbar.caret.bg"] = "#edc58a";
+        next.colors["statusbar.selection.bg"] = "#d8b5fa";
         next.colors["statusbar.command.bg"] = "#2b2c37";
         next.colors["statusbar.command.fg"] = "#faf9ff";
         next.colors["completion.odd.bg"] = "#24252e";
@@ -542,6 +555,10 @@ void style_keyboard_status(QLabel& label)
 {
     auto* bar = label.parentWidget();
     bool mode_label = label.objectName() == "keyboardMode";
+    if (mode_label) {
+        label.setAlignment(Qt::AlignCenter);
+        label.setMinimumWidth(0);
+    }
     if (mode_label && bar) {
         auto style = s_keyboard.active() ? QString("QWidget#keyboardStatusBar { background: %1; border-top: 1px solid rgba(255,255,255,25); }")
                                                .arg(s_keyboard.color("statusbar.normal.bg").name())
@@ -575,6 +592,13 @@ void style_keyboard_status(QLabel& label)
         font.setWeight(mode_label ? QFont::DemiBold : QFont::Normal);
         label.setFont(font);
         label.setContentsMargins(s_keyboard.padding, 2, s_keyboard.padding, 2);
+        if (mode_label) {
+            // Reserve the widest mode name, while allowing longer command feedback.
+            int width = 0;
+            for (auto name : { "NORMAL", "INSERT", "CARET", "VISUAL" })
+                width = qMax(width, label.fontMetrics().horizontalAdvance(QString::fromLatin1(name)));
+            label.setMinimumWidth(width + 2 * s_keyboard.padding + 6);
+        }
         auto bg = s_keyboard.color("statusbar." + mode + ".bg");
         auto fg = s_keyboard.color("statusbar." + mode + ".fg");
         if (mode_label && mode == "normal")

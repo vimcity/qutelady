@@ -610,8 +610,9 @@ void EventLoop::process_input_events() const
                         }
 
                         auto key_result = page.handle_keydown(key_event.key, key_event.modifiers, key_event.code_point, key_event.repeat, key_event.should_insert_text, key_event.async_scroll_performed_default_action, key_event.editing_commands, key_event.native_editing_binding_resolved, key_event.user_input_scroll_count_with_nothing_to_scroll, key_event.physical_key);
-                        // Escape offered to the page and the engine's own suggestions/dialogs first.
-                        if (key_result == EventResult::Accepted && editor.ptr()) {
+                        // A page may consume Escape to close its suggestions. Still leave insert mode
+                        // if the original editor is focused. Never blur a newly focused control.
+                        if (editor.ptr() && key_result != EventResult::Dropped) {
                             auto focused_navigable = page.hosted_focused_navigable();
                             auto document = focused_navigable ? focused_navigable->active_document() : nullptr;
                             if (document && document->focused_area().ptr() == editor.ptr()) {

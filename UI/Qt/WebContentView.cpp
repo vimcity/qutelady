@@ -1084,6 +1084,10 @@ bool WebContentView::handle_vim_key(QKeyEvent const& event)
     }
 
     if (vim_editor_has_keys()) {
+        if (event.key() == Qt::Key_Escape && event.modifiers() == Qt::NoModifier && !m_vim_ime_composing) {
+            m_vim_insert_mode = false;
+            m_vim_field_focus_pending = false;
+        }
         m_keyboard_caret = false;
         m_keyboard_register_action = 0;
         reset_vim_prefix();
@@ -3383,6 +3387,11 @@ bool WebContentView::event(QEvent* event)
 
     if (event->type() == QEvent::ShortcutOverride) {
         auto* key_event = static_cast<QKeyEvent*>(event);
+        if (key_event->key() == Qt::Key_Escape && key_event->modifiers() == Qt::NoModifier
+            && vim_page_routing_enabled() && (m_vim_insert_mode || vim_editor_has_keys() || m_keyboard_caret)) {
+            event->accept();
+            return true;
+        }
         if (vim_page_routing_enabled() && !vim_editor_has_keys() && !m_vim_insert_mode && !m_keyboard_passthrough) {
             auto key = KeyboardBindings::key_text(*key_event);
             bool prefix = false;
@@ -3601,7 +3610,7 @@ void WebContentView::enqueue_native_event(Web::KeyEvent::Type type, QKeyEvent co
     web_event.physical_key = get_physical_key_from_qt_key_event(event);
     if (type == Web::KeyEvent::Type::KeyDown) {
         m_vim_leaving_editor = Application::browser_options().vim_navigation && event.key() == Qt::Key_Escape
-            && event.modifiers() == Qt::NoModifier && !event.isAutoRepeat() && !m_vim_ime_composing
+            && !m_keyboard_passthrough && event.modifiers() == Qt::NoModifier && !event.isAutoRepeat() && !m_vim_ime_composing
             && (input_method_state().is_enabled || m_vim_field_focus_pending);
         web_event.vim_blur_editor_on_unhandled_escape = m_vim_leaving_editor;
     }

@@ -19,7 +19,7 @@ Type `:help` and press Enter to search your active shortcuts by key or action. [
 | `d`, `u`, `U` | Close, undo, undo in a new window |
 | `:` | Show the command palette and active shortcuts. Type to filter |
 | `o`, `O` | Search bookmarks and history, or enter a destination in this tab or a new one |
-| `Shift-T`, `gt` | Find an open tab by number, title or URL in this window |
+| `Shift-T`, `gt` | Find an open tab by number, title or URL in this window. Rows show the favicon or a globe fallback |
 | `b`, `B` or `,m`, `,M` | Find a named quickmark and open it here or in a new tab |
 | `,t1` … `,t9`, `,ts`, `,te`, `,tk`, `,tl` | Move the tab to a numbered position, start, end, left or right |
 | `yy` | Copy the current page URL |
@@ -58,7 +58,7 @@ Save-and-close requires a successful write and uses Ladybird’s regular window-
 
 ![Matte omnibar](Images/qutelady-omnibar.png)
 
-Type `:omnibar` to choose the presentation or run one of the commands below. All three use the same editor, commands, aliases and completions, including `o`, `O`, `:` and Shift-T.
+In normal mode, press `,o` (comma then lowercase o) to switch between docked and the last floating style. You can also use `:omnibar toggle`. Type `:omnibar` to choose the presentation or run one of the commands below. All three use the same editor, commands, aliases and completions, including `o`, `O`, `:` and Shift-T.
 
 | Command | Presentation |
 | --- | --- |
@@ -176,7 +176,7 @@ Changes are saved in `page-themes.json` beside `keyboard.json`. The key `*` sele
 }
 ```
 
-These are built-in screen stylesheets, with extra color variables for GitHub. They leave image and video pixels alone. Custom widgets, embedded frames and sites with their own CSS may keep some original colors. Use `:site-theme off` for a broken layout. The browser does not download user scripts or external styles for this feature.
+The screen stylesheets focus on the page canvas and reading areas. They preserve site controls and avoid painting every text element. GitHub uses its own dark theme variables where available, while Google keeps its search controls and link colors. For a site with a conflicting theme, use `:site-theme off`. They leave image and video pixels alone. Custom widgets, embedded frames and sites with their own CSS may keep some original colors. The browser does not download user scripts or external styles for this feature.
 
 ## Change bindings
 

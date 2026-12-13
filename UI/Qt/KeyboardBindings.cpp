@@ -183,6 +183,7 @@ static QMap<QString, QString> defaults()
     result.insert("gC", "tab-clone");
     result.insert("gJ", "tab-move +");
     result.insert("gK", "tab-move -");
+    result.insert(",o", "omnibar toggle");
     result.insert(",m", "quickmark-load");
     result.insert(",M", "quickmark-load -t");
     for (int i = 1; i <= 9; ++i)
@@ -268,7 +269,7 @@ QStringList KeyboardBindings::names()
         for (auto const& preset : KeyboardPageStyle::presets(site))
             result.append(QString(site ? "site-theme " : "page-theme ") + preset);
     }
-    for (auto mode : { "docked", "matte", "glass" })
+    for (auto mode : { "docked", "matte", "glass", "toggle" })
         result.append("omnibar " + QString::fromLatin1(mode));
     result.append("theme matte");
     result.append("theme qute");

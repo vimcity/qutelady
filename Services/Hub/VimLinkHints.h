@@ -14,10 +14,16 @@ inline constexpr auto keyboard_caret_script = R"js(
 ((code, extend) => {
     const sel = getSelection();
     if (!sel || !document.body) return;
+    // Collapsing a selection inside the last editor can focus it again and steal caret mode.
+    const editable = node => {
+        const element = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+        return element?.isContentEditable || element?.closest('input, textarea, select');
+    };
+    if (editable(sel.focusNode) || editable(sel.anchorNode)) sel.removeAllRanges();
     if (!sel.rangeCount) {
         const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         for (let node; (node = walker.nextNode());) {
-            if (!node.data.trim()) continue;
+            if (!node.data.trim() || editable(node)) continue;
             const range = document.createRange();
             range.selectNodeContents(node);
             const rect = range.getBoundingClientRect();

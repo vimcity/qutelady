@@ -1043,6 +1043,8 @@ void Tab::execute_keyboard_command(QString const& text)
             }
         }
         auto message = command->argument.isEmpty() ? tr("Bindings and theme reloaded") : tr("Theme · %1").arg(command->argument);
+        if (command->argument.startsWith("omnibar "))
+            message = tr("Omnibar · %1").arg(Theme::keyboard_theme().omnibar);
         m_view->on_keyboard_status(error.isEmpty() ? message : error);
         break;
     }

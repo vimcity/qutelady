@@ -124,35 +124,58 @@ QString css(QUrl const& url)
     for (auto const& p : palettes) {
         if (name != p.name)
             continue;
-        // Avoid filters, universal backgrounds and syntax token overrides.
+        // Preserve layered controls and state colors. Painting each nested label, input,
+        // diff line and link independently can obscure the site's own contrast pairs.
         QString rules = R"CSS(
 @media screen and (forced-colors: none) {
-    :root { color-scheme: dark !important; }
-    html, body, main, article, aside, nav, header, footer, section, table, tr, td, th,
-    h1, h2, h3, h4, h5, h6, p, ul, ol, li, dl, dt, dd, blockquote, label {
-        background-color: %1 !important; color: %3 !important; border-color: %6 !important;
-    }
-    pre, code, kbd, samp, input, textarea, select, option, button, dialog, summary {
-        background-color: %2 !important; color: %3 !important; border-color: %6 !important;
-    }
-    small, time, figcaption, ::placeholder { color: %4 !important; }
-    a:any-link, a:any-link :is(span, h1, h2, h3, h4) { color: %5 !important; }
-    a:visited { color: %7 !important; }
-    :focus-visible { outline-color: %5 !important; }
     ::selection { background-color: %5 !important; color: %1 !important; }
 )CSS";
         if (key == "github.com") {
+            // Follow Primer's own dark surfaces. Leave light islands and semantic colors alone.
             rules += R"CSS(
-    :root, [data-color-mode], [data-dark-theme] {
+    [data-color-mode="dark"] {
         --bgColor-default: %1 !important; --bgColor-muted: %2 !important;
-        --bgColor-inset: %1 !important; --bgColor-emphasis: %3 !important;
+        --bgColor-inset: %1 !important; --bgColor-overlay: %2 !important;
         --fgColor-default: %3 !important; --fgColor-muted: %4 !important;
         --fgColor-accent: %5 !important; --borderColor-default: %6 !important;
-        --borderColor-muted: %6 !important; --bgColor-overlay: %2 !important;
+        --borderColor-muted: %6 !important;
+    }
+    @media (prefers-color-scheme: dark) {
+        [data-color-mode="auto"] {
+            --bgColor-default: %1 !important; --bgColor-muted: %2 !important;
+            --bgColor-inset: %1 !important; --bgColor-overlay: %2 !important;
+            --fgColor-default: %3 !important; --fgColor-muted: %4 !important;
+            --fgColor-accent: %5 !important; --borderColor-default: %6 !important;
+            --borderColor-muted: %6 !important;
+        }
     }
 )CSS";
+        } else if (key == "www.google.com" || key == "google.com") {
+            // Google's search box is a composite control. Tint its canvas only in dark mode.
+            rules += R"CSS(
+    @media (prefers-color-scheme: dark) {
+        html, body { background-color: %1 !important; }
+    }
+)CSS";
+        } else {
+            rules += R"CSS(
+    :root { color-scheme: dark !important; }
+    html, body { background-color: %1 !important; color: %3 !important; }
+    :where(body > main, body > article, main > article):not([role], [style]) {
+        background-color: %1 !important; color: %3 !important;
+    }
+    :where(article, main) :is(p, h1, h2, h3, h4, h5, h6, li, blockquote):not([class], [style], [role]) {
+        color: inherit !important;
+    }
+    :where(article, main) a:any-link:not([class], [style], [role]) { color: %5 !important; }
+    :where(article, main) a:visited:not([class], [style], [role]) { color: %7 !important; }
+    pre:not([class], [style]) { background-color: %2 !important; color: %3 !important; border-color: %6 !important; }
+    article :is(time, figcaption):not([class], [style]) { color: %4 !important; }
+)CSS";
         }
-        return (rules + "}").arg(p.background, p.panel, p.foreground, p.muted, p.accent, p.edge, p.visited);
+        rules.replace("%1", p.background).replace("%2", p.panel).replace("%3", p.foreground)
+            .replace("%4", p.muted).replace("%5", p.accent).replace("%6", p.edge).replace("%7", p.visited);
+        return rules + "}";
     }
     return {};
 }
