@@ -275,7 +275,7 @@ void KeyboardPalette::refresh()
                 add_row(name, name);
         }
     } else if (verb == "theme") {
-        for (auto preset : { "qute", "frappe", "native" }) {
+        for (auto preset : { "matte", "qute", "frappe", "native" }) {
             if (matches(preset))
                 add_row(preset, prefix + preset);
         }
@@ -344,7 +344,7 @@ void KeyboardPalette::refresh()
     auto const& theme = Theme::keyboard_theme();
     bool address = verb == "open" && first_space >= 0;
     static_cast<AddressResults*>(m_rows)->address_mode = address;
-    auto height = address ? m_rows->fontMetrics().height() + 6 : qMax(0, m_rows->sizeHintForRow(0));
+    auto height = address ? m_rows->fontMetrics().height() + (theme.active() && theme.radius ? 10 : 6) : qMax(0, m_rows->sizeHintForRow(0));
     auto limit = theme.active() ? theme.rows : 6;
     auto visible_rows = address ? limit : qMin(limit, m_rows->count());
     m_rows->setFixedHeight(qMin(m_tab.height() / 2, height * visible_rows + 2 * m_rows->frameWidth()));

@@ -263,6 +263,7 @@ QStringList KeyboardBindings::names()
     result.append("devtools-focus");
     for (auto position : { "left", "right", "top", "bottom", "window", "close", "console", "resources", "firefox", "enable", "disable" })
         result.append("devtools " + QString::fromLatin1(position));
+    result.append("theme matte");
     result.append("theme qute");
     result.append("theme frappe");
     result.append("theme native");
@@ -300,7 +301,7 @@ std::optional<KeyboardCommand> KeyboardBindings::parse(QString const& input)
         return KeyboardCommand { KeyboardAction::DevTools, "focus" };
     if (text.startsWith("devtools ") && names().contains(text))
         return KeyboardCommand { KeyboardAction::DevTools, text.mid(9) };
-    if (text == "theme qute" || text == "theme frappe" || text == "theme native")
+    if (text == "theme matte" || text == "theme qute" || text == "theme frappe" || text == "theme native")
         return KeyboardCommand { KeyboardAction::ReloadConfig, text.mid(6) };
     if (text == "run")
         return KeyboardCommand { KeyboardAction::Userscript, {} };

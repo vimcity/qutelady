@@ -1262,7 +1262,14 @@ void TabBar::paintEvent(QPaintEvent*)
                 return;
             painter.setBrush(horizontal_tab_hover_surface(Theme::chrome_palette(*this), hover_progress));
             painter.setPen(Qt::NoPen);
-            painter.drawPath(horizontal_hovered_tab_path(body_rect));
+            if (themed && theme.radius) {
+                auto fill = theme.color("tabs.hover.bg");
+                fill.setAlphaF(hover_progress);
+                painter.setBrush(fill);
+                painter.drawRoundedRect(body_rect.adjusted(2, 2, -2, -3), theme.radius, theme.radius);
+            } else {
+                painter.drawPath(horizontal_hovered_tab_path(body_rect));
+            }
         };
         paint_hover_shape(m_hover_animation_tab_index);
         if (m_hovered_tab_index != m_hover_animation_tab_index)
@@ -1376,8 +1383,21 @@ void TabBar::paintEvent(QPaintEvent*)
                 }
             } else {
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(themed ? theme.color("tabs.selected.bg") : ChromeStyle::chrome_active_tab_surface(Theme::chrome_palette(*this)));
-                painter.drawPath(tab_path);
+                if (themed && theme.radius) {
+                    auto card = horizontal_body_rect.adjusted(2, 2, -2, -3);
+                    auto surface = theme.color("tabs.selected.bg");
+                    QLinearGradient finish(card.topLeft(), card.bottomLeft());
+                    finish.setColorAt(0, surface.lighter(112));
+                    finish.setColorAt(1, surface);
+                    painter.setBrush(QColor(0, 0, 0, 40));
+                    painter.drawRoundedRect(card.translated(0, 1), theme.radius, theme.radius);
+                    painter.setPen(QColor(255, 255, 255, 38));
+                    painter.setBrush(finish);
+                    painter.drawRoundedRect(card, theme.radius, theme.radius);
+                } else {
+                    painter.setBrush(themed ? theme.color("tabs.selected.bg") : ChromeStyle::chrome_active_tab_surface(Theme::chrome_palette(*this)));
+                    painter.drawPath(tab_path);
+                }
             }
             painter.restore();
         }

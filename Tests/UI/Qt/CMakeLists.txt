@@ -127,10 +127,17 @@ if (APPLE AND LADYBIRD_ENABLE_SPARKLE)
         APPEND PROPERTY BUILD_RPATH "${sparkle_frameworks_directory}")
 endif()
 
-if (APPLE AND TARGET Qt6::GuiPrivate)
-    add_executable(TestKeyboardBrowser EXCLUDE_FROM_ALL TestKeyboardBrowser.cpp KeyboardWindowControls.mm)
-    target_link_libraries(TestKeyboardBrowser PRIVATE ladybird_impl Qt::GuiPrivate)
+if (LINUX AND NOT ANDROID AND NOT TARGET Qt6::GuiPrivate)
+    find_package(Qt6GuiPrivate QUIET)
+endif()
+if ((APPLE OR LINUX) AND TARGET Qt6::GuiPrivate)
+    add_executable(TestKeyboardBrowser EXCLUDE_FROM_ALL TestKeyboardBrowser.cpp)
+    target_link_libraries(TestKeyboardBrowser PRIVATE ladybird_impl Qt6::GuiPrivate)
     target_compile_definitions(TestKeyboardBrowser PRIVATE KEYBOARD_HELPER_DIR="$<TARGET_FILE_DIR:ladybird>")
+    add_dependencies(TestKeyboardBrowser ladybird)
+endif()
+if (APPLE AND TARGET TestKeyboardBrowser)
+    target_sources(TestKeyboardBrowser PRIVATE KeyboardWindowControls.mm)
     # The Qt UI finds its resources relative to the executable, as in the shipping app.
     # Give the test its own layout so building it cannot alter the signed browser bundle.
     set(keyboard_test_contents "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/KeyboardTest/Contents")
@@ -138,5 +145,4 @@ if (APPLE AND TARGET Qt6::GuiPrivate)
     add_custom_command(TARGET TestKeyboardBrowser POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E create_symlink "$<TARGET_FILE_DIR:ladybird>/../Resources" "${keyboard_test_contents}/Resources"
         VERBATIM)
-    add_dependencies(TestKeyboardBrowser ladybird)
 endif()

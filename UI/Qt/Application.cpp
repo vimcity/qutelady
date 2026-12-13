@@ -593,9 +593,9 @@ Hub::UIInfo Application::current_ui_info() const
 {
     QMessageBox dialog;
     dialog.setIcon(QMessageBox::Warning);
-    dialog.setText(QObject::tr("Ladybird is already running, but it is not responding."));
-    dialog.setInformativeText(QObject::tr("To open Ladybird with this profile, the Ladybird that is running must be closed first. What its pages have not saved will be lost."));
-    auto* close_button = dialog.addButton(QObject::tr("Close Ladybird"), QMessageBox::DestructiveRole);
+    dialog.setText(QObject::tr("qutelady is already running, but it is not responding."));
+    dialog.setInformativeText(QObject::tr("To open qutelady with this profile, the running copy must be closed first. What its pages have not saved will be lost."));
+    auto* close_button = dialog.addButton(QObject::tr("Close qutelady"), QMessageBox::DestructiveRole);
     dialog.setDefaultButton(dialog.addButton(QMessageBox::Cancel));
     // NB: Nothing else of this launch is on the screen yet, so the question has to be where the user sees it.
     dialog.setWindowFlag(Qt::WindowStaysOnTopHint);
@@ -889,7 +889,7 @@ Optional<int> Application::exit_status_if_done() const
         return {};
     if (hub().browser_is_unresponsive()) {
         // FIXME: Offer to end the unresponsive browser, as is done when the Hub is in its own process.
-        warnln("Ladybird is already running with this profile, but it is not responding");
+        warnln("qutelady is already running with this profile, but it is not responding");
         return WebView::BrowserProcess::unresponsive_browser_exit_status;
     }
     outln("Opening in existing process");
@@ -1221,7 +1221,7 @@ void Application::will_create_event_loop(Main::Arguments& arguments)
     m_application = make<LadybirdQApplication>(arguments);
     // NB: Qt names the application after its executable by default, but accessibility tools and window managers know
     //     it by this name.
-    QCoreApplication::setApplicationName(QStringLiteral("Ladybird Keyboard"));
+    QCoreApplication::setApplicationName(QStringLiteral("qutelady"));
     auto qt_version = WebView::version_number_from(StringView { qVersion(), strlen(qVersion()) });
     auto ui_toolkit = qt_version.is_empty() ? "Qt"_string : MUST(String::formatted("Qt {}", qt_version));
     WebView::set_ui_toolkit_for_reports(move(ui_toolkit), ak_string_from_qstring(QGuiApplication::platformName()));
@@ -1230,7 +1230,7 @@ void Application::will_create_event_loop(Main::Arguments& arguments)
     new PNGMimeConverter;
 #endif
 #if defined(AK_OS_LINUX)
-    QGuiApplication::setDesktopFileName(QStringLiteral("org.ladybird.Ladybird"));
+    QGuiApplication::setDesktopFileName(QStringLiteral("local.qutelady"));
     Ladybird::clip_translucent_windows_that_cannot_blend();
 #endif
 #if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
@@ -1651,7 +1651,7 @@ BrowserWindow* Application::restore_previous_session(WindowConfiguration const& 
     return frontmost_window;
 }
 
-// After Ladybird quit unexpectedly, a card over the top of the page offers to restore the tabs that were open.
+// After qutelady quit unexpectedly, a card over the top of the page offers to restore the tabs that were open.
 void Application::offer_to_restore_unexpectedly_closed_tabs()
 {
     auto& store = session_store(WebView::IsPrivate::No);
@@ -1702,7 +1702,7 @@ void Application::offer_to_restore_unexpectedly_closed_tabs()
     Vector<PageCard::Button> buttons;
     buttons.append({ "Not now", PageCard::ButtonRole::Secondary, {} });
     buttons.append({ "Restore tabs", PageCard::ButtonRole::Primary, AK::move(restore_tabs) });
-    window.show_page_card(BrowserWindow::PageCardSlot::RestoreSession, "Ladybird quit unexpectedly", question, AK::move(buttons));
+    window.show_page_card(BrowserWindow::PageCardSlot::RestoreSession, "qutelady quit unexpectedly", question, AK::move(buttons));
 }
 
 void Application::open_startup_tabs(BrowserWindow& window, Vector<URL::URL> const& urls)
@@ -2095,7 +2095,7 @@ bool Application::confirm_stop_active_downloads(QWidget* parent)
 
     if (downloader.has_unresumable_downloads()) {
         QPointer<QMessageBox> dialog = new QMessageBox(parent ? parent : active_window_if_any());
-        dialog->setWindowTitle("Ladybird");
+        dialog->setWindowTitle("qutelady");
         dialog->setIcon(QMessageBox::Warning);
         dialog->setText("Downloads are still in progress.");
         dialog->setInformativeText("Quitting will cancel downloads that cannot be resumed.");
@@ -2441,7 +2441,7 @@ static QMessageBox* create_message_box(QMessageBox::Icon icon, StringView text, 
 {
     auto* dialog = new QMessageBox(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setWindowTitle("Ladybird");
+    dialog->setWindowTitle("qutelady");
     dialog->setIcon(icon);
     dialog->setTextFormat(Qt::PlainText);
     dialog->setText(qstring_from_ak_string(text));

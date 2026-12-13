@@ -16,6 +16,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QLockFile>
@@ -389,8 +390,8 @@ QString load_keyboard_theme(QString const& config_path, QString const& preset)
     auto settings = root;
     if (file.exists() || !preset.isEmpty())
         next.preset = root.take("preset").toString();
-    if (next.preset != "native" && next.preset != "qute" && next.preset != "frappe")
-        return "theme.json: preset must be native, qute or frappe";
+    if (next.preset != "matte" && next.preset != "native" && next.preset != "qute" && next.preset != "frappe")
+        return "theme.json: preset must be matte, native, qute or frappe";
 
     auto qute = next.preset == "qute";
     auto base = qute ? "#1e1e2e" : "#303446";
@@ -434,6 +435,31 @@ QString load_keyboard_theme(QString const& config_path, QString const& preset)
         { "hints.bg", qute ? "#f5b041" : "#e5c890" },
         { "hints.fg", base },
     };
+    if (next.preset == "matte") {
+        next.family = QGuiApplication::font().family();
+        next.tabs_size = 13;
+        next.status_size = 13;
+        next.completion_size = 14;
+        next.padding = 10;
+        next.colors["tabs.bg"] = "#202128";
+        next.colors["tabs.fg"] = "#c0c1ce";
+        next.colors["tabs.selected.bg"] = "#414351";
+        next.colors["tabs.selected.fg"] = "#faf9ff";
+        next.colors["tabs.hover.bg"] = "#333540";
+        next.colors["tabs.pinned.bg"] = "#2e303a";
+        next.colors["toolbar.bg"] = "#24252e";
+        next.colors["toolbar.fg"] = "#eeeef6";
+        next.colors["statusbar.normal.bg"] = "#202128";
+        next.colors["statusbar.normal.fg"] = "#c4c6da";
+        next.colors["statusbar.insert.bg"] = "#b6c6fd";
+        next.colors["statusbar.command.bg"] = "#2b2c37";
+        next.colors["statusbar.command.fg"] = "#faf9ff";
+        next.colors["completion.odd.bg"] = "#24252e";
+        next.colors["completion.even.bg"] = "#262730";
+        next.colors["completion.fg"] = "#e1e1ef";
+        next.colors["completion.selected.bg"] = "#41475f";
+        next.colors["completion.selected.fg"] = "#ffffff";
+    }
     if (root.contains("font.family")) {
         next.family = root.take("font.family").toString().trimmed();
         if (next.family.isEmpty() || next.family.size() > 128)
@@ -453,6 +479,7 @@ QString load_keyboard_theme(QString const& config_path, QString const& preset)
         { "tabs.max_width", &next.tab_width, 80, 480 },
         { "completion.rows", &next.rows, 1, 12 },
         { "padding", &next.padding, 0, 24 },
+        { "ui.radius", &next.radius, 0, 10 },
     };
     for (auto& metric : metrics) {
         if (!root.contains(metric.key))
@@ -507,6 +534,19 @@ static QFont keyboard_font(int size)
 
 void style_keyboard_status(QLabel& label)
 {
+    auto* bar = label.parentWidget();
+    bool mode_label = label.objectName() == "keyboardMode";
+    if (mode_label && bar) {
+        auto style = s_keyboard.active() ? QString("QWidget#keyboardStatusBar { background: %1; border-top: 1px solid rgba(255,255,255,25); }")
+                                               .arg(s_keyboard.color("statusbar.normal.bg").name())
+                                         : QString {};
+        if (bar->layout()) {
+            int inset = s_keyboard.active() && s_keyboard.radius ? 3 : 0;
+            bar->layout()->setContentsMargins(2 * inset, inset, 2 * inset, inset);
+        }
+        if (bar->styleSheet() != style)
+            bar->setStyleSheet(style);
+    }
     if (!s_keyboard.active()) {
         label.setStyleSheet({});
         label.setFont({});
@@ -524,6 +564,20 @@ void style_keyboard_status(QLabel& label)
     else if (text.startsWith("PASSTHROUGH"))
         mode = "passthrough";
     label.setFont(keyboard_font(s_keyboard.status_size));
+    if (s_keyboard.radius) {
+        auto font = label.font();
+        font.setWeight(mode_label ? QFont::DemiBold : QFont::Normal);
+        label.setFont(font);
+        label.setContentsMargins(s_keyboard.padding, 2, s_keyboard.padding, 2);
+        auto bg = s_keyboard.color("statusbar." + mode + ".bg");
+        auto fg = s_keyboard.color("statusbar." + mode + ".fg");
+        if (mode_label && mode == "normal")
+            bg = bg.lighter(145);
+        label.setStyleSheet(QString("background-color: %1; color: %2; border: 1px solid %3; border-radius: %4px;")
+                .arg(bg.name(), fg.name(), mode_label ? "rgba(255,255,255,32)" : "transparent")
+                .arg(s_keyboard.radius));
+        return;
+    }
     label.setContentsMargins(s_keyboard.padding, 1, s_keyboard.padding, 1);
     label.setStyleSheet(QString("background-color: %1; color: %2;")
             .arg(s_keyboard.color("statusbar." + mode + ".bg").name(), s_keyboard.color("statusbar." + mode + ".fg").name()));
@@ -532,6 +586,7 @@ void style_keyboard_status(QLabel& label)
 void style_keyboard_palette(QLineEdit& edit, QListWidget& rows)
 {
     if (!s_keyboard.active()) {
+        edit.setAttribute(Qt::WA_MacShowFocusRect, true);
         edit.setStyleSheet({});
         rows.setStyleSheet({});
         rows.setAlternatingRowColors(false);
@@ -542,6 +597,29 @@ void style_keyboard_palette(QLineEdit& edit, QListWidget& rows)
     auto color = [](QString const& key) { return s_keyboard.color(key).name(); };
     edit.setFont(keyboard_font(s_keyboard.status_size));
     rows.setFont(keyboard_font(s_keyboard.completion_size));
+    if (s_keyboard.radius) {
+        rows.setAlternatingRowColors(false);
+        edit.setAttribute(Qt::WA_MacShowFocusRect, false);
+        edit.setStyleSheet(QString("QLineEdit { background: %1; color: %2; border: 1px solid rgba(255,255,255,38);"
+                                   "border-radius: %3px; margin: 4px 6px 6px; padding: 5px %4px;"
+                                   "selection-background-color: %5; selection-color: %6; }"
+                                   "QLineEdit:focus { border-color: %7; }")
+                .arg(color("statusbar.command.bg"), color("statusbar.command.fg"))
+                .arg(s_keyboard.radius).arg(s_keyboard.padding)
+                .arg(color("completion.selected.bg"), color("completion.selected.fg"), color("statusbar.insert.bg")));
+        rows.setStyleSheet(QString("QListWidget { background: %1; color: %2; border: 0; padding: 3px 5px; }"
+                                   "QScrollBar:vertical { background: %1; width: 7px; border: none; }"
+                                   "QScrollBar::handle:vertical { background: rgba(190,193,215,95); border-radius: 3px; min-height: 18px; }"
+                                   "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+                                   "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"
+                                   "QListWidget::item { padding: 4px %3px; border-radius: %4px; border: 1px solid transparent; }"
+                                   "QListWidget::item:hover { background: %5; }"
+                                   "QListWidget::item:selected { background: %6; color: %7; border-color: rgba(255,255,255,32); }")
+                .arg(color("completion.odd.bg"), color("completion.fg"))
+                .arg(s_keyboard.padding).arg(s_keyboard.radius)
+                .arg(color("tabs.hover.bg"), color("completion.selected.bg"), color("completion.selected.fg")));
+        return;
+    }
     rows.setAlternatingRowColors(true);
     edit.setStyleSheet(QString("QLineEdit { background: %1; color: %2; border: none; padding: 2px %3px; selection-background-color: %4; selection-color: %5; }")
             .arg(color("statusbar.command.bg"), color("statusbar.command.fg"))

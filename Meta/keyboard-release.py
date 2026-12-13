@@ -13,7 +13,6 @@ import sys
 ROOT = Path(os.environ.get("KEYBOARD_CHECK_ROOT", Path(__file__).resolve().parents[1]))
 UPSTREAM = "https://github.com/LadybirdBrowser/ladybird.git"
 RELEASE = re.compile(r"[0-9]{4}\.[0-9]+\.[0-9]+")
-BROWSER = Path("Build/release/bin/Ladybird.app/Contents/MacOS/ladybird")
 
 
 def git(*args, cwd=ROOT):
@@ -104,33 +103,8 @@ def main():
             subprocess.run(["git", "cherry-pick", *revisions], cwd=candidate, check=True)
             subprocess.run(["git", "range-diff", f"{base}..{head}", f"{available[tag]}..HEAD"], cwd=candidate, check=True)
         marker_path().write_text(source_record() + "\n")
-    if sys.platform != "darwin":
-        raise SystemExit(f"Sources prepared at {candidate}. The bundle check currently targets macOS.")
-    cargo_bin = Path(subprocess.check_output(["rustup", "which", "cargo"], cwd=candidate, text=True).strip()).parent
-    env = dict(os.environ, CMAKE_BUILD_PARALLEL_LEVEL="2", CARGO_BUILD_JOBS="2",
-               PATH=str(cargo_bin) + os.pathsep + os.environ["PATH"])
-    # The configure preset can find Homebrew Rust before PATH. Configure dependencies
-    # with the upstream driver, then set both cached compiler paths before compiling.
-    subprocess.run([sys.executable, "Meta/ladybird.py", "build", "-j", "2", "help"], cwd=candidate, env=env, check=True, stdout=subprocess.DEVNULL)
-    main_tree = Path(git("worktree", "list", "--porcelain", cwd=candidate).splitlines()[0].removeprefix("worktree "))
-    env.update(LADYBIRD_SOURCE_DIR=str(candidate), LADYBIRD_MAIN_SOURCE_DIR=str(main_tree),
-               VCPKG_ROOT=str(main_tree / "Build/vcpkg-release"))
-    subprocess.run(["cmake", "-S", ".", "-B", "Build/release", f"-DRUST_CARGO={cargo_bin / 'cargo'}",
-                    f"-DRUST_RUSTC={cargo_bin / 'rustc'}", "-DLADYBIRD_ENABLE_SPARKLE=OFF"],
-                   cwd=candidate, env=env, check=True)
-    subprocess.run(["cmake", "--build", "Build/release", "--target", "ladybird", "--parallel", "2"],
-                   cwd=candidate, env=env, check=True)
-    subprocess.run([sys.executable, "Tests/UI/Qt/check-keyboard-hints.py", BROWSER], cwd=candidate, check=True)
-    subprocess.run([sys.executable, "Tests/UI/Qt/check-keyboard-content-filters.py", BROWSER], cwd=candidate, check=True)
-    subprocess.run(["cmake", "--build", "Build/release", "--target", "TestUIQt", "TestKeyboardBrowser",
-                    "--parallel", "2"], cwd=candidate, env=env, check=True)
-    checks = subprocess.run(["Build/release/bin/TestUIQt", "keyboard_*"], cwd=candidate, check=True,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
-    print(checks.stdout, flush=True)
-    if not re.search(r"Running [1-9][0-9]* cases", checks.stdout):
-        raise SystemExit("No keyboard tests ran")
-    subprocess.run(["Build/release/bin/KeyboardTest/Contents/MacOS/TestKeyboardBrowser", "--test-mode"], cwd=candidate, check=True, timeout=75)
-    print(f"Built {git('rev-parse', 'HEAD', cwd=candidate)} at {candidate / BROWSER}", flush=True)
+    subprocess.run([sys.executable, "Meta/keyboard-local.py", "test"], cwd=candidate, check=True)
+    print(f"Built and tested {git('rev-parse', 'HEAD', cwd=candidate)} in {candidate}", flush=True)
 
 
 if __name__ == "__main__":
@@ -154,4 +128,4 @@ if __name__ == "__main__":
         status.write_text(f"{datetime.now().astimezone()}  {report}")
         if "Review release" in report and report not in previous:
             subprocess.run(["/usr/bin/osascript", "-e",
-                            'display notification "New Ladybird release available. Run task check in ladybird-keyboard." with title "Ladybird Keyboard"'])
+                            'display notification "New Ladybird release available. Run task check in ladybird-keyboard." with title "qutelady"'])

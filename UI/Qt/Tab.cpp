@@ -219,29 +219,43 @@ void Tab::create_tab_shell()
     create_tab_context_menu();
 }
 
+// In the minimal layout the location editor has no visible geometry. Keep site
+// prompts attached to the visible origin, even when the window is moved.
+static void position_toolbar_popover(Popover& popover, QWidget& anchor, QLabel* origin, PopoverAlignment alignment = PopoverAlignment::Trailing)
+{
+    if (origin && origin->isVisible() && !anchor.isVisible())
+        move_popover_above(popover, *origin, PopoverAlignment::Trailing);
+    else
+        move_popover_below(popover, anchor, alignment);
+}
+
 void Tab::initialize_keyboard_controls(QBoxLayout& layout)
 {
-    m_keyboard_status = new QLabel(this);
+    auto* bar = new QWidget(this);
+    bar->setObjectName("keyboardStatusBar");
+    bar->setAttribute(Qt::WA_StyledBackground);
+    bar->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
+    m_keyboard_status = new QLabel(bar);
     m_keyboard_status->setTextFormat(Qt::PlainText);
     m_keyboard_status->setContentsMargins(6, 0, 6, 0);
     m_keyboard_status->setObjectName("keyboardMode");
-    m_keyboard_status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    m_keyboard_status->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     auto const& error = Application::the().keyboard_config_error();
     m_keyboard_status->setText(error.isEmpty() ? tr("NORMAL") : error);
+    auto* line = new QHBoxLayout(bar);
     Theme::style_keyboard_status(*m_keyboard_status);
-    auto* line = new QHBoxLayout;
     line->setSpacing(0);
     m_keyboard_status->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
-    m_keyboard_origin = new QLabel(this);
+    m_keyboard_origin = new QLabel(bar);
     m_keyboard_origin->setObjectName("keyboardOrigin");
     m_keyboard_origin->setTextFormat(Qt::PlainText);
     m_keyboard_origin->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
     m_keyboard_origin->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     m_keyboard_origin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     Theme::style_keyboard_status(*m_keyboard_origin);
-    line->addWidget(m_keyboard_status, 1);
-    line->addWidget(m_keyboard_origin, 2);
-    layout.addLayout(line);
+    line->addWidget(m_keyboard_status);
+    line->addWidget(m_keyboard_origin, 1);
+    layout.addWidget(bar);
     m_keyboard_prompt = new KeyboardPalette(*this, layout, [this](QString const& command) { execute_keyboard_command(command); });
     m_view->on_keyboard_status = [this](QString const& message) {
         m_keyboard_status->setText(message);
@@ -1417,7 +1431,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
         auto* popover = new PermissionPromptPopover(this, request);
         popover->update_chrome_style(palette());
         auto position = [this, popover] {
-            move_popover_below(*popover, site_settings_anchor(), PopoverAlignment::Leading);
+            position_toolbar_popover(*popover, site_settings_anchor(), m_keyboard_origin, PopoverAlignment::Leading);
         };
         popover->adjustSize();
         position();
@@ -1511,7 +1525,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
         m_color_picker_dialog = new QColorDialog(QColor(current_color.red(), current_color.green(), current_color.blue()), &view());
 
         auto& dialog = *m_color_picker_dialog;
-        dialog.setWindowTitle("Ladybird");
+        dialog.setWindowTitle("qutelady");
         dialog.setOption(QColorDialog::ShowAlphaChannel, false);
         QObject::connect(&dialog, &QColorDialog::currentColorChanged, this, [this](QColor const& color) {
             view().color_picker_update(Color(color.red(), color.green(), color.blue()), Web::HTML::ColorPickerUpdateState::Update);
@@ -1573,7 +1587,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
                                                     : QStringLiteral("HH:mm");
         auto* dialog = new QDialog(&view());
         m_date_picker_dialog = dialog;
-        dialog->setWindowTitle("Ladybird");
+        dialog->setWindowTitle("qutelady");
         auto* layout = new QVBoxLayout(dialog);
 
         QCalendarWidget* calendar = nullptr;
@@ -2280,7 +2294,7 @@ PasskeyPopover& Tab::passkey_popover()
         m_passkey_popover = new PasskeyPopover(this);
         m_passkey_popover->update_chrome_style(palette());
         m_passkey_popover->on_layout_change = [this] {
-            move_popover_below(*m_passkey_popover, site_settings_anchor(), PopoverAlignment::Leading);
+            position_toolbar_popover(*m_passkey_popover, site_settings_anchor(), m_keyboard_origin, PopoverAlignment::Leading);
         };
         if (!isVisible() || !isActiveWindow())
             m_passkey_popover->suspend();
@@ -2467,9 +2481,9 @@ void Tab::show_zoom_popover(QAction& zoom_level)
     popover.setStyleSheet(ChromeStyle::zoom_popover_style_sheet(Theme::chrome_palette(*this)));
     popover.adjustSize();
     // The panel hangs from the address field, lined up with its right edge.
-    move_popover_below(popover, *m_location_edit);
+    position_toolbar_popover(popover, *m_location_edit, m_keyboard_origin);
     popover.show();
-    move_popover_below(popover, *m_location_edit);
+    position_toolbar_popover(popover, *m_location_edit, m_keyboard_origin);
 }
 
 void Tab::show_bookmark_popover()
@@ -2506,9 +2520,9 @@ void Tab::show_bookmark_popover()
     m_bookmark_popover->update_chrome_style(palette());
     m_bookmark_popover->set_bookmark(bookmark->id, just_added);
     auto& anchor = m_location_edit->trailing_action_button();
-    move_popover_below(*m_bookmark_popover, anchor);
+    position_toolbar_popover(*m_bookmark_popover, anchor, m_keyboard_origin);
     m_bookmark_popover->show();
-    move_popover_below(*m_bookmark_popover, anchor);
+    position_toolbar_popover(*m_bookmark_popover, anchor, m_keyboard_origin);
 }
 
 void Tab::close_popovers()
@@ -2585,9 +2599,9 @@ void Tab::show_site_settings_popover()
             .permissions = view().site_permission_rows(),
         });
     }
-    move_popover_below(*m_site_settings_popover, site_settings_anchor(), PopoverAlignment::Leading);
+    position_toolbar_popover(*m_site_settings_popover, site_settings_anchor(), m_keyboard_origin, PopoverAlignment::Leading);
     m_site_settings_popover->show();
-    move_popover_below(*m_site_settings_popover, site_settings_anchor(), PopoverAlignment::Leading);
+    position_toolbar_popover(*m_site_settings_popover, site_settings_anchor(), m_keyboard_origin, PopoverAlignment::Leading);
     m_site_settings_popover->raise();
 }
 

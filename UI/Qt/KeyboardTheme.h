@@ -24,6 +24,7 @@ struct KeyboardTheme {
     int tab_width { 180 };
     int rows { 6 };
     int padding { 6 };
+    int radius { 7 };
     QMap<QString, QColor> colors;
 
     bool active() const;

@@ -13,7 +13,7 @@ TEST_CASE(keyboard_userscript_receives_url_as_data)
 {
     QTemporaryDir scripts;
     VERIFY(scripts.isValid());
-    auto url = QUrl::fromEncoded("https://example.test/page?x=%24%28abc%29&y=two#anchor");
+    auto url = QUrl::fromEncoded("https://fixture:dummy@example.test/page?x=%24%28abc%29&y=two#anchor");
     QFile helper(scripts.filePath("show-url"));
     VERIFY(helper.open(QIODevice::WriteOnly));
     helper.write("#!/bin/sh\nprintf 'message-info %s' \"$QUTE_URL\" > \"$QUTE_FIFO\"\n");
@@ -27,7 +27,7 @@ TEST_CASE(keyboard_userscript_receives_url_as_data)
     });
     QTimer::singleShot(5000, &loop, &QEventLoop::quit);
     loop.exec();
-    EXPECT(answer == url.toString(QUrl::FullyEncoded));
+    EXPECT(answer == url.adjusted(QUrl::RemoveUserInfo).toString(QUrl::FullyEncoded));
 
     Ladybird::run_keyboard_userscript(scripts.path(), "../show-url", url, loop, [&](QString result) { answer = result; });
     EXPECT(answer.startsWith("Use a userscript name"));

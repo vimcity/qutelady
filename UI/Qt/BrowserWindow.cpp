@@ -1676,8 +1676,8 @@ int BrowserWindow::tab_index(Tab* tab)
 void BrowserWindow::update_window_title(QString const& title)
 {
     char const* format = is_private() == WebView::IsPrivate::Yes
-        ? "%1 - " BROWSER_PRODUCT_NAME " (Private)"
-        : "%1 - " BROWSER_PRODUCT_NAME;
+        ? "%1 — qutelady (Private)"
+        : "%1 — qutelady";
     setWindowTitle(QString(format).arg(title));
 }
 

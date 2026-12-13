@@ -27,7 +27,9 @@
 #include <UI/Qt/Theme.h>
 #include <qpa/qwindowsysteminterface.h>
 
-#include "KeyboardWindowControls.h"
+#if defined(AK_OS_MACOS)
+#    include "KeyboardWindowControls.h"
+#endif
 
 namespace {
 
@@ -267,8 +269,10 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     auto* origin = initial->findChild<QLabel*>("keyboardOrigin");
     if (!strip || strip->isVisible() || window.toolbar().isVisible() || !origin || origin->text() != "file:")
         return Error::from_string_literal("Single tab should show only page and status with origin");
+#if defined(AK_OS_MACOS)
     if (!keyboard_window_controls_match(window, true))
         return Error::from_string_literal("Native traffic lights remained visible");
+#endif
     auto toggle_chrome = [&] {
         key(view, Qt::Key_Comma, ",");
         key(view, Qt::Key_C, "c");
@@ -277,8 +281,10 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     toggle_chrome();
     if (!QTest::qWaitFor([&] { return strip->isVisible() && window.toolbar().isVisible() && view.height() < minimal_height; }, 3000))
         return Error::from_string_literal("Browser controls failed to appear");
+#if defined(AK_OS_MACOS)
     if (!keyboard_window_controls_match(window, false))
         return Error::from_string_literal("Native traffic lights did not return");
+#endif
     toggle_chrome();
     if (!QTest::qWaitFor([&] { return !strip->isVisible() && !window.toolbar().isVisible() && view.height() == minimal_height && view.hasFocus(); }, 3000))
         return Error::from_string_literal("Minimal mode failed to restore viewport and focus");
@@ -318,8 +324,10 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         if (auto* button = window.findChild<QWidget*>(name); button && button->isVisible())
             return Error::from_string_literal("Minimal tab strip exposed a toolbar button");
     }
+#if defined(AK_OS_MACOS)
     if (!keyboard_window_controls_match(window, true))
         return Error::from_string_literal("Native traffic lights reappeared after opening a tab");
+#endif
     window.close_tab_without_keeping_it(1);
     if (strip->isVisible() || window.toolbar().isVisible())
         return Error::from_string_literal("Single-tab mode left a toolbar visible");
@@ -495,7 +503,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         key(*snapshot, Qt::Key_Q, "q");
         if (!view.hasFocus() || panel->isVisible())
             return Error::from_string_literal("q failed to close inspector");
-        if (Ladybird::Theme::chrome().strip != QColor("#221e35") || !status->styleSheet().contains("#16141f") || rows->font().pixelSize() != 18)
+        if (Ladybird::Theme::chrome().strip != QColor("#221e35") || !status->parentWidget()->styleSheet().contains("#16141f") || rows->font().pixelSize() != 18)
             return Error::from_string_literal("Qute chrome, normal status or palette font is wrong");
         key(first->view(), Qt::Key_I, "i");
         if (!QTest::qWaitFor([&] { return status->styleSheet().contains("#89b4fa"); }, 3000))
@@ -510,13 +518,36 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             QTest::qWait(180);
             auto frame = window.grab();
             auto scale = frame.devicePixelRatio();
-            auto bottom = qRound(status->mapTo(&window, QPoint()).y() * scale);
+            auto bottom = qRound(status->parentWidget()->mapTo(&window, QPoint()).y() * scale);
             if (!frame.copy(0, 0, frame.width(), qRound(strip->mapTo(&window, QPoint(0, strip->height())).y() * scale)).save(output + "-tabs.png")
                 || !frame.copy(0, bottom, frame.width(), frame.height() - bottom).save(output + "-palette.png"))
                 return Error::from_string_literal("Could not save hidden window preview");
         }
         key(*editor, Qt::Key_Escape);
     }
+    command("theme matte");
+    key(first->view(), Qt::Key_I, "i");
+    key(first->view(), Qt::Key_Escape);
+    if (Ladybird::Theme::keyboard_theme().preset != "matte" || !window.windowTitle().contains("qutelady"))
+        return Error::from_string_literal("Matte preset or window identity missing");
+    command("help");
+    editor->setText("help hint");
+    key(*editor, Qt::Key_Tab);
+    if (auto output = qEnvironmentVariable("KEYBOARD_THEME_PREVIEW"); !output.isEmpty()) {
+        QTest::qWait(200);
+        auto frame = window.grab();
+        auto scale = frame.devicePixelRatio();
+        auto bottom = qRound(status->parentWidget()->mapTo(&window, QPoint()).y() * scale);
+        if (!frame.copy(0, 0, frame.width(), qRound(strip->mapTo(&window, QPoint(0, strip->height())).y() * scale)).save(output + "-matte-tabs.png")
+            || !frame.copy(0, bottom, frame.width(), frame.height() - bottom).save(output + "-matte-palette.png"))
+            return Error::from_string_literal("Could not save matte preview");
+    }
+    key(*editor, Qt::Key_Escape);
+    if (!write_page(theme_file, R"({"preset":"matte","ui.radius":0})"))
+        return Error::from_string_literal("Unable to write flat override");
+    command("config-reload");
+    if (Ladybird::Theme::keyboard_theme().radius != 0 || rows->styleSheet().contains("border-radius"))
+        return Error::from_string_literal("Flat override still paints rounded controls");
     if (!write_page(theme_file, R"({"preset":"frappe","tabs.selected.bg":"#abcdef","completion.rows":4})"))
         return Error::from_string_literal("Could not stage the Frappé preset");
     command("config-reload");
@@ -529,7 +560,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     command("theme frappe");
     if (style.preset != "frappe" || style.color("tabs.selected.bg") != QColor("#abcdef"))
         return Error::from_string_literal("Switching themes discarded overrides");
-    for (auto bad : { R"({"preset":"frappe","tabs.bg":"oops"})", R"({"preset":"frappe","font.tabs":90})", R"({"preset":"typo"})", R"({"preset":"qute","typo":true})" }) {
+    for (auto bad : { R"({"preset":"matte","ui.radius":12})", R"({"preset":"frappe","tabs.bg":"oops"})", R"({"preset":"frappe","font.tabs":90})", R"({"preset":"typo"})", R"({"preset":"qute","typo":true})" }) {
         if (!write_page(theme_file, bad))
             return Error::from_string_literal("Could not stage invalid theme");
         command("config-reload");

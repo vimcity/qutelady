@@ -43,7 +43,7 @@ KeyboardInspector::KeyboardInspector(Tab& tab, QSplitter& splitter)
 {
     hide();
     setObjectName("keyboardInspector");
-    setWindowTitle(tr("Ladybird Inspector"));
+    setWindowTitle(tr("qutelady Inspector"));
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(6, 6, 6, 4);
     layout->setSpacing(4);

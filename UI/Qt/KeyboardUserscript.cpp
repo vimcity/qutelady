@@ -50,7 +50,7 @@ void run_keyboard_userscript(QString const& directory, QString const& name, QUrl
     QProcessEnvironment environment;
     environment.insert("HOME", QDir::homePath());
     environment.insert("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin");
-    environment.insert("QUTE_URL", url.toString(QUrl::FullyEncoded));
+    environment.insert("QUTE_URL", url.adjusted(QUrl::RemoveUserInfo).toString(QUrl::FullyEncoded));
     // One-shot helpers may write a single message-info or message-error upon exit.
     environment.insert("QUTE_FIFO", response_path);
     auto* process = new QProcess(QCoreApplication::instance());
