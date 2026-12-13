@@ -15,7 +15,10 @@
 #if defined(AK_OS_MACOS)
 #    include <UI/Qt/MacWindow.h>
 #endif
+#include <UI/Qt/Popover.h>
 #include <UI/Qt/StringUtils.h>
+#include <UI/Qt/SystemAppearance.h>
+#include <UI/Qt/Theme.h>
 
 #include <QBoxLayout>
 #include <QClipboard>
@@ -29,6 +32,7 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QTimer>
+#include <QVariantAnimation>
 
 namespace Ladybird {
 
@@ -163,6 +167,7 @@ public:
 KeyboardPalette::KeyboardPalette(Tab& tab, QBoxLayout& layout, std::function<void(QString const&)> submit)
     : NativeTextEditingLineEdit(&tab)
     , m_tab(tab)
+    , m_layout(layout)
     , m_rows(new AddressResults(&tab))
     , m_address_timer(new QTimer(this))
     , m_submit(std::move(submit))
@@ -205,20 +210,189 @@ KeyboardPalette::KeyboardPalette(Tab& tab, QBoxLayout& layout, std::function<voi
     connect(this, &QLineEdit::returnPressed, this, &KeyboardPalette::accept_row);
 }
 
+class OmnibarPanel final : public QWidget {
+public:
+    explicit OmnibarPanel(Tab& tab)
+        : QWidget(&tab)
+    {
+        setObjectName("keyboardOmnibar");
+#if defined(AK_OS_MACOS)
+        // The page lives on its own IOSurface. Match the Find bar's native stacking.
+        setAttribute(Qt::WA_DontCreateNativeAncestors);
+        setAttribute(Qt::WA_NativeWindow);
+#endif
+        cast_floating_shadow(*this, 16);
+    }
+
+    void paintEvent(QPaintEvent*) override
+    {
+        auto const& theme = Theme::keyboard_theme();
+        bool glass = theme.omnibar == "glass" && !Theme::has_increased_contrast();
+        auto base = theme.active() ? theme.color("completion.odd.bg") : palette().color(QPalette::Base);
+        auto ink = theme.active() ? theme.color("completion.fg") : palette().color(QPalette::Text);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QLinearGradient surface(0, 0, 0, height());
+        auto top = base.lighter(glass ? 145 : 118);
+        top.setAlpha(glass ? 228 : 255);
+        base.setAlpha(glass ? 236 : 255);
+        surface.setColorAt(0, top);
+        surface.setColorAt(1, base);
+        painter.setPen(QColor(255, 255, 255, glass ? 100 : 48));
+        painter.setBrush(surface);
+        painter.drawRoundedRect(QRectF(rect()).adjusted(.5, .5, -.5, -.5), 16, 16);
+        auto middle = 7 + field_height / 2;
+        ink.setAlpha(180);
+        painter.setPen(QPen(ink, 1.7, Qt::SolidLine, Qt::RoundCap));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(QPointF(25, middle - 2), 6.5, 6.5);
+        painter.drawLine(QPointF(30, middle + 3), QPointF(35, middle + 8));
+        if (width() > 200) {
+            auto box = QRect(width() - 54, middle - 10, 36, 20);
+            auto font = painter.font();
+            font.setPixelSize(11);
+            font.setWeight(QFont::Medium);
+            painter.setFont(font);
+            painter.drawText(box, Qt::AlignCenter, "esc");
+            ink.setAlpha(52);
+            painter.setPen(ink);
+            painter.drawRoundedRect(box, 5, 5);
+        }
+        if (height() > field_height + 14) {
+            ink.setAlpha(35);
+            painter.setPen(ink);
+            painter.drawLine(16, field_height + 7, width() - 16, field_height + 7);
+        }
+    }
+
+    int field_height { 44 };
+};
+
+void KeyboardPalette::update_style()
+{
+    auto const& theme = Theme::keyboard_theme();
+    bool floating = theme.omnibar != "docked";
+    // Keep the original editor and result model. Move them only on a mode change.
+    if (floating && !m_panel && isHidden()) {
+        m_panel = new OmnibarPanel(m_tab);
+        m_layout.removeWidget(this);
+        m_layout.removeWidget(m_rows);
+        setParent(m_panel);
+        m_rows->setParent(m_panel);
+        if (!m_motion) {
+            m_motion = new QVariantAnimation(this);
+            m_motion->setDuration(145);
+            m_motion->setEasingCurve(QEasingCurve::OutCubic);
+            m_motion->setStartValue(-9);
+            m_motion->setEndValue(0);
+            connect(m_motion, &QVariantAnimation::valueChanged, this, [this] { reposition(); });
+        }
+    } else if (!floating && m_panel && isHidden()) {
+        setParent(&m_tab);
+        m_rows->setParent(&m_tab);
+        m_layout.addWidget(m_rows);
+        m_layout.addWidget(this);
+        delete m_panel;
+        m_panel = nullptr;
+    }
+    Theme::style_keyboard_palette(*this, *m_rows);
+    if (!m_panel)
+        return;
+
+    m_row_height = 0;
+    auto field_font = font();
+    field_font.setPixelSize(theme.active() ? qMax(17, theme.status_size) : 17);
+    setFont(field_font);
+    setAttribute(Qt::WA_MacShowFocusRect, false);
+    auto color = [&](QString const& key, QPalette::ColorRole fallback) {
+        return (theme.active() ? theme.color(key) : m_tab.palette().color(fallback)).name();
+    };
+    setStyleSheet(QString("QLineEdit { background: transparent; border: none; padding: 0; color: %1; selection-background-color: %2; selection-color: %3; }")
+                      .arg(color("statusbar.command.fg", QPalette::Text), color("completion.selected.bg", QPalette::Highlight), color("completion.selected.fg", QPalette::HighlightedText)));
+    m_rows->setAlternatingRowColors(false);
+    m_rows->setStyleSheet(QString("QListWidget { background: transparent; border: none; color: %1; outline: none; }"
+                                  "QListWidget::item { padding: 7px 12px; border-radius: 9px; }"
+                                  "QListWidget::item:hover { background: %2; }"
+                                  "QListWidget::item:selected { background: %3; color: %4; }"
+                                  "QScrollBar:vertical { background: transparent; width: 6px; }"
+                                  "QScrollBar::handle:vertical { background: rgba(150,150,165,115); border-radius: 3px; min-height: 18px; }"
+                                  "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+                                  "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }")
+                              .arg(color("completion.fg", QPalette::Text), color("tabs.hover.bg", QPalette::AlternateBase),
+                                  color("completion.selected.bg", QPalette::Highlight), color("completion.selected.fg", QPalette::HighlightedText)));
+    m_panel->update();
+}
+
+void KeyboardPalette::reposition()
+{
+    if (!m_panel || isHidden())
+        return;
+    auto width = qMin(720, qMax(1, m_tab.width() - 32));
+    auto field = qMax(44, fontMetrics().height() + 16);
+    static_cast<OmnibarPanel*>(m_panel)->field_height = field;
+    auto space = qMax(0, m_tab.height() - field - 48);
+    auto results = m_rows->isHidden() ? 0 : qMin(space, m_results_height);
+    auto height = field + 14 + (results ? results + 7 : 0);
+    auto y = qBound(0, m_tab.height() / 6 + m_motion->currentValue().toInt(), qMax(0, m_tab.height() - height - 12));
+    m_panel->setGeometry((m_tab.width() - width) / 2, y, width, height);
+    setGeometry(47, 7, qMax(1, width - (width > 200 ? 114 : 62)), field);
+    m_rows->setFixedHeight(results);
+    m_rows->setGeometry(8, field + 14, qMax(0, width - 16), results);
+}
+
+bool KeyboardPalette::eventFilter(QObject* object, QEvent* event)
+{
+    if (m_panel && !isHidden()) {
+        if (object == &m_tab && event->type() == QEvent::Resize)
+            reposition();
+        if (object == &m_tab && event->type() == QEvent::Hide)
+            dismiss();
+        if (event->type() == QEvent::MouseButtonPress) {
+            auto* widget = qobject_cast<QWidget*>(object);
+            if (widget && widget->window() == window() && widget != m_panel && !m_panel->isAncestorOf(widget))
+                dismiss();
+        }
+    }
+    return false;
+}
+
 void KeyboardPalette::begin(QString const& initial)
 {
+    if (isHidden()) {
+        if ((Theme::keyboard_theme().omnibar != "docked") != (m_panel != nullptr))
+            update_style();
+        if (m_panel) {
+            qApp->installEventFilter(this);
+            m_motion->stop();
+            m_motion->setCurrentTime(m_motion->duration());
+            if (!SystemAppearance::prefers_reduced_motion())
+                m_motion->start();
+        }
+    }
     m_history_position = m_history.size();
     m_history_draft.clear();
     setText(initial);
     show();
+    refresh();
+    if (m_panel) {
+        m_panel->show();
+        m_panel->raise();
+#if defined(AK_OS_MACOS)
+        round_appkit_view_corners(*m_panel, 16, QColor(255, 255, 255, 48));
+#endif
+    }
     setFocus();
     setCursorPosition(initial.size());
-    refresh();
 }
 
 void KeyboardPalette::dismiss()
 {
     m_address_timer->stop();
+    if (m_panel) {
+        qApp->removeEventFilter(this);
+        m_motion->stop();
+        m_panel->hide();
+    }
     hide();
     m_rows->hide();
 }
@@ -270,7 +444,7 @@ void KeyboardPalette::refresh()
             if (matches(host))
                 add_row(host, prefix + host);
         }
-    } else if (verb == "devtools") {
+    } else if (verb == "devtools" || verb == "omnibar") {
         for (auto const& name : KeyboardBindings::names()) {
             if (name.startsWith(prefix) && matches(name.mid(prefix.size())))
                 add_row(name, name);
@@ -353,10 +527,19 @@ void KeyboardPalette::refresh()
     auto height = address ? m_rows->fontMetrics().height() + (theme.active() && theme.radius ? 10 : 6) : qMax(0, m_rows->sizeHintForRow(0));
     auto limit = theme.active() ? theme.rows : 6;
     auto visible_rows = address ? limit : qMin(limit, m_rows->count());
-    m_rows->setFixedHeight(qMin(m_tab.height() / 2, height * visible_rows + 2 * m_rows->frameWidth()));
+    if (m_panel) {
+        // Include the delegate's leading. Reserve the same height for empty address results.
+        auto row_height = m_rows->sizeHintForRow(0);
+        if (row_height > 0)
+            m_row_height = row_height;
+        m_results_height = (m_row_height > 0 ? m_row_height : m_rows->fontMetrics().height() + 16) * visible_rows;
+    } else {
+        m_rows->setFixedHeight(qMin(m_tab.height() / 2, height * visible_rows + 2 * m_rows->frameWidth()));
+    }
     m_rows->setVisible(address || m_rows->count() > 0);
     m_rows->setCurrentRow(-1);
     m_rows->setUpdatesEnabled(true);
+    reposition();
 }
 
 void KeyboardPalette::accept_row()

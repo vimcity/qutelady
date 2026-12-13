@@ -1017,6 +1017,10 @@ void Tab::execute_keyboard_command(QString const& text)
         break;
     }
     case ReloadConfig: {
+        if (command->argument == "omnibar") {
+            show_keyboard_prompt("omnibar ");
+            break;
+        }
         auto error = command->argument.isEmpty() ? Application::the().reload_keyboard_bindings() : QString {};
         if (error.isEmpty())
             error = Theme::load_keyboard_theme(Application::the().keyboard_config_path(), command->argument);
@@ -1032,8 +1036,7 @@ void Tab::execute_keyboard_command(QString const& text)
                             tab.apply_page_theme(QUrl(qstring_from_ak_string(tab.url().serialize())));
                             Theme::style_keyboard_status(*tab.m_keyboard_status);
                             Theme::style_keyboard_status(*tab.m_keyboard_origin);
-                            if (auto* rows = tab.findChild<QListWidget*>("keyboardResults"))
-                                Theme::style_keyboard_palette(*tab.m_keyboard_prompt, *rows);
+                            static_cast<KeyboardPalette*>(tab.m_keyboard_prompt)->update_style();
                         }
                     });
                 }

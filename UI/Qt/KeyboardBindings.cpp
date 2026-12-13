@@ -268,6 +268,8 @@ QStringList KeyboardBindings::names()
         for (auto const& preset : KeyboardPageStyle::presets(site))
             result.append(QString(site ? "site-theme " : "page-theme ") + preset);
     }
+    for (auto mode : { "docked", "matte", "glass" })
+        result.append("omnibar " + QString::fromLatin1(mode));
     result.append("theme matte");
     result.append("theme qute");
     result.append("theme frappe");
@@ -311,6 +313,8 @@ std::optional<KeyboardCommand> KeyboardBindings::parse(QString const& input)
         if (text == verb || (text.startsWith(verb + ' ') && KeyboardPageStyle::presets(site).contains(text.mid(verb.size() + 1))))
             return KeyboardCommand { site ? KeyboardAction::SiteTheme : KeyboardAction::PageTheme, text.mid(verb.size() + 1) };
     }
+    if (text == "omnibar" || (text.startsWith("omnibar ") && names().contains(text)))
+        return KeyboardCommand { KeyboardAction::ReloadConfig, text };
     if (text == "theme matte" || text == "theme qute" || text == "theme frappe" || text == "theme native")
         return KeyboardCommand { KeyboardAction::ReloadConfig, text.mid(6) };
     if (text == "run")

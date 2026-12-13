@@ -385,10 +385,16 @@ QString load_keyboard_theme(QString const& config_path, QString const& preset)
         root = json.object();
         file.close();
     }
-    if (!preset.isEmpty())
+    if (preset.startsWith("omnibar "))
+        root.insert("omnibar", preset.mid(8));
+    else if (!preset.isEmpty())
         root.insert("preset", preset);
     auto settings = root;
-    if (file.exists() || !preset.isEmpty())
+    if (root.contains("omnibar"))
+        next.omnibar = root.take("omnibar").toString();
+    if (next.omnibar != "docked" && next.omnibar != "matte" && next.omnibar != "glass")
+        return "theme.json: omnibar must be docked, matte or glass";
+    if (root.contains("preset"))
         next.preset = root.take("preset").toString();
     if (next.preset != "matte" && next.preset != "native" && next.preset != "qute" && next.preset != "frappe")
         return "theme.json: preset must be matte, native, qute or frappe";

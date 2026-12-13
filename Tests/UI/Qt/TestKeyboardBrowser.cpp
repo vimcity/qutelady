@@ -546,6 +546,54 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             return Error::from_string_literal("Could not save matte preview");
     }
     key(*editor, Qt::Key_Escape);
+    for (auto mode : { "matte", "glass" }) {
+        command(QString("omnibar ") + mode);
+        if (Ladybird::Theme::keyboard_theme().omnibar != mode)
+            return Error::from_string_literal("Could not select the floating omnibar");
+        QTest::qWait(100);
+        auto page_height = first->view().height();
+        key(first->view(), Qt::Key_T, "T", Qt::ShiftModifier);
+        auto* panel = first->findChild<QWidget*>("keyboardOmnibar");
+        if (!panel || !QTest::qWaitFor([&] { return panel->isVisible() && editor->hasFocus() && rows->count() >= 2; }, 3000))
+            return Error::from_string_literal("Floating tab picker failed to open");
+        key(*editor, Qt::Key_Tab);
+        QTest::qWait(200);
+        if (rows->currentRow() != 0 || first->view().height() != page_height || !first->rect().contains(panel->geometry())
+            || qAbs(panel->geometry().center().x() - first->rect().center().x()) > 1 || rows->y() < editor->geometry().bottom())
+            return Error::from_string_literal("Floating palette layout or selection failed");
+        if (!rows->viewport()->rect().contains(rows->visualItemRect(rows->item(rows->count() - 1))))
+            return Error::from_string_literal("Floating tab list clips its last row");
+        if (auto output = qEnvironmentVariable("KEYBOARD_THEME_PREVIEW"); !output.isEmpty()) {
+            editor->setText("omnibar ");
+            key(*editor, Qt::Key_Tab);
+            QTest::qWait(100);
+            if (!panel->grab().save(output + "-" + mode + "-omnibar.png"))
+                return Error::from_string_literal("Could not save floating preview");
+        }
+        auto old_size = window.size();
+        window.resize(540, 390);
+        QTest::qWait(100);
+        if (!first->rect().contains(panel->geometry()))
+            return Error::from_string_literal("Floating palette clipped on resize");
+        editor->setText("open rare-unused-test-address");
+        QTest::qWait(160);
+        auto position = panel->geometry();
+        editor->setText("open rare-unused-test-address2");
+        QTest::qWait(160);
+        if (!editor->hasFocus() || !rows->isVisible() || panel->geometry() != position)
+            return Error::from_string_literal("Floating address input jumped while typing");
+        key(*editor, Qt::Key_Escape);
+        if (panel->isVisible() || !first->view().hasFocus())
+            return Error::from_string_literal("Floating Escape did not restore focus");
+        window.resize(old_size);
+        QTest::qWait(100);
+    }
+    command("omnibar docked");
+    command("help");
+    if (editor->parentWidget() != first || !rows->isVisible() || !editor->hasFocus())
+        return Error::from_string_literal("Could not restore docked palette");
+    key(*editor, Qt::Key_Escape);
+    outln("PASS matte and glass omnibars, selection, resize, stable input, focus and docked restore");
     if (!write_page(theme_file, R"({"preset":"matte","ui.radius":0})"))
         return Error::from_string_literal("Unable to write flat override");
     command("config-reload");
@@ -563,7 +611,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     command("theme frappe");
     if (style.preset != "frappe" || style.color("tabs.selected.bg") != QColor("#abcdef"))
         return Error::from_string_literal("Switching themes discarded overrides");
-    for (auto bad : { R"({"preset":"matte","ui.radius":12})", R"({"preset":"frappe","tabs.bg":"oops"})", R"({"preset":"frappe","font.tabs":90})", R"({"preset":"typo"})", R"({"preset":"qute","typo":true})" }) {
+    for (auto bad : { R"({"preset":"matte","omnibar":"unknown"})", R"({"preset":"matte","ui.radius":12})", R"({"preset":"frappe","tabs.bg":"oops"})", R"({"preset":"frappe","font.tabs":90})", R"({"preset":"typo"})", R"({"preset":"qute","typo":true})" }) {
         if (!write_page(theme_file, bad))
             return Error::from_string_literal("Could not stage invalid theme");
         command("config-reload");
