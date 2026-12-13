@@ -463,6 +463,9 @@ void Tab::execute_keyboard_command(QString const& text)
             break;
         }
         auto options = settings.search_engine_settings();
+        auto const& host = Application::the().keyboard_bindings().suggestions_host();
+        if (!host.isEmpty())
+            options.suggestions = engine->suggestions_url.has_value() && QUrl(qstring_from_ak_string(*engine->suggestions_url)).host() == host;
         options.engine = AK::move(engine);
         settings.set_search_engine_settings(AK::move(options));
         m_keyboard_status->setText(tr("Search engine · %1").arg(name));
@@ -740,6 +743,14 @@ void Tab::execute_keyboard_command(QString const& text)
         }
         auto input = ak_string_from_qstring(command->argument);
         auto destination = WebView::classify_user_input(input).url;
+        // Private DNS suffixes are absent from the public suffix list.
+        if (!destination.has_value()) {
+            QUrl local("https://" + command->argument, QUrl::StrictMode);
+            auto host = local.host();
+            if (local.isValid() && local.userInfo().isEmpty()
+                && (host.endsWith(".homelab") || host.endsWith(".lan") || host.endsWith(".home.arpa")))
+                destination = ak_url_from_qurl(local);
+        }
         if (!destination.has_value()) {
             if (auto const& engine = Application::settings().search_engine_settings().engine; engine.has_value())
                 destination = URL::Parser::basic_parse(engine->format_search_query_for_navigation(input));

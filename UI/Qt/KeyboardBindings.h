@@ -163,6 +163,7 @@ public:
     KeyboardBindings();
     QString load(QString const& path);
     QString save_change(QString const& path, QString const& key, QString const& value);
+    QString const& suggestions_host() const { return m_suggestions_host; }
     QString tabs_show() const { return m_tabs_show; }
     QMap<QString, QString> const& entries() const { return m_bindings; }
     QString match(QString const& sequence, bool& is_prefix) const;
@@ -177,6 +178,7 @@ public:
     static QUrl vault_lookup_url(QUrl const& page, bool touch);
 
 private:
+    QString m_suggestions_host;
     QString m_tabs_show { "multiple" };
     QMap<QString, QString> m_bindings;
     QMap<QString, QString> m_aliases;

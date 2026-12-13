@@ -158,7 +158,7 @@ Color overrides accept `#RRGGBB`. Each suffix below forms a separate key, for ex
 
 ## Theme websites
 
-Use `:page-theme auto` to keep site colors and lift only very dark backgrounds. The browser compares the top-level canvas reported by Ladybird with [Letterboxd’s declared background](https://letterboxd.com/manifest.json), `#14181C`, using relative luminance. If the canvas stays darker for 160 ms, qutelady sets the page background to Frappé’s `#303446`. It leaves the site's text, links, controls and media alone. A site rendered entirely inside its own panels can still look dark. Reload after switching a site’s built-in light or dark mode to measure again.
+Use `:page-theme auto` to keep site colors and lift only very dark backgrounds. The browser compares the top-level canvas reported by Ladybird with [Letterboxd’s declared background](https://letterboxd.com/manifest.json), `#14181C`, using relative luminance. If the canvas stays darker for 160 ms, qutelady lifts the page background to that same `#14181c` threshold. It leaves the site's text, links, controls and media alone. A site rendered entirely inside its own panels can still look dark. Reload after switching a site’s built-in light or dark mode to measure again.
 
 Open `:page-theme` to browse the available choices. Themes apply to HTTP and HTTPS pages in open tabs and on future visits.
 
@@ -212,6 +212,12 @@ Aliases expand once and can take trailing arguments. For example, `:qm work` ope
 ## Search and site blocking
 
 Run `:search-engine`, select a provider with Tab and press Enter. You can also use `:search-engine DuckDuckGo` directly. This changes Ladybird’s profile setting. Add a custom provider in `:open about:settings#search` and select it there or type its exact name. The keyboard picker uses local bookmarks and history while you type. Enter opens a selected result or treats unselected text as an address, local file or search. Use `o` for this tab and `O` for a new tab.
+
+Bare hosts under `.homelab`, `.lan` and `.home.arpa` open over HTTPS. Other addresses use Ladybird’s URL rules. To bind lowercase `t` to a new tab, set `"t":"tab-new", "th":"", "tl":"", ",bh":"back -t", ",bl":"forward -t"` inside `normal` in keyboard.json. This frees the existing prefix while preserving both actions.
+
+With search suggestions enabled in Ladybird, the keyboard picker asks the selected provider for OpenSearch completions when no local rows match. It skips private windows and restricts requests to plain terms of 3–128 characters, including bangs. Selected suggestions are encoded as searches. For SearXNG use `https://search.example/search?q=%s` and `https://search.example/autocompleter?q=%s`, replacing the host. Ordinary suggestions depend on the server's autocomplete backend, which may forward partial queries to another service.
+
+Set `"suggestions.host":"search.example"` at the top level of keyboard.json to limit keyboard suggestions to that hostname. With this setting, `:search-engine` enables suggestions for a matching provider and disables them for others. The native location bar follows Ladybird’s own settings.
 
 Enable content blocking in `:open about:settings#blocking`. Choose EasyList and update enabled lists for general ad filtering. To avoid visiting YouTube, run `:block-site youtube.com` and `:block-site youtu.be` separately. A domain rule covers top-level document loads for that domain and subdomains. Existing pages stay open. Native site exceptions and disabling content blocking can bypass a rule. These are browsing preferences, not access controls.
 

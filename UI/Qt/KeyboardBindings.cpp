@@ -335,6 +335,7 @@ std::optional<KeyboardCommand> KeyboardBindings::parse(QString const& input)
 
 QString KeyboardBindings::load(QString const& path)
 {
+    QString suggestions_host;
     QString tabs_show = "multiple";
     auto next = defaults();
     auto aliases = default_aliases();
@@ -347,6 +348,11 @@ QString KeyboardBindings::load(QString const& path)
         if (error.error != QJsonParseError::NoError)
             return QString("%1 (byte %2): %3").arg(path).arg(error.offset).arg(error.errorString());
         auto root = json.object();
+        if (root.contains("suggestions.host")) {
+            suggestions_host = root.take("suggestions.host").toString().toLower();
+            if (suggestions_host.isEmpty() || QUrl("https://" + suggestions_host, QUrl::StrictMode).host() != suggestions_host)
+                return path + ": expected a hostname for suggestions.host";
+        }
         if (root.contains("tabs.show")) {
             tabs_show = root.take("tabs.show").toString();
             if (tabs_show != "always" && tabs_show != "multiple" && tabs_show != "never")
@@ -399,6 +405,7 @@ QString KeyboardBindings::load(QString const& path)
         if (following != next.end() && following.key().startsWith(it.key()))
             return path + ": ambiguous bindings " + it.key() + " and " + following.key();
     }
+    m_suggestions_host = suggestions_host;
     m_tabs_show = tabs_show;
     m_bindings = std::move(next);
     m_aliases = std::move(aliases);

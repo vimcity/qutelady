@@ -519,6 +519,10 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if (!window.keyboard_session_urls().contains(QUrl("https://duckduckgo.com/?q=test%20words%20%26%20more")))
         return Error::from_string_literal("Open did not encode the search with the selected engine");
     window.close_tab_without_keeping_it(window.tab_index(first) + 1);
+    command("open -b search.homelab/path?q=one");
+    if (!window.keyboard_session_urls().contains(QUrl("https://search.homelab/path?q=one")))
+        return Error::from_string_literal("Private DNS hostname was sent to search");
+    window.close_tab_without_keeping_it(window.tab_index(first) + 1);
     outln("PASS native domain blocking, filter preservation and default search URL");
     auto config = QFileInfo(app->keyboard_config_path()).absoluteDir();
     auto theme_file = config.filePath("theme.json");
@@ -993,13 +997,21 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     auto* extra_prompt = static_cast<Ladybird::KeyboardPalette*>(extra.current_tab()->findChild<QLineEdit*>("keyboardCommand"));
     if (!extra_prompt)
         return Error::from_string_literal("Extra window command palette missing");
+    int suggestion_requests = 0;
     QTcpServer server;
     if (!server.listen(QHostAddress::LocalHost))
         return Error::from_string_literal("No loopback listener for the page theme fixture");
     QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
         while (auto* socket = server.nextPendingConnection()) {
-            QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket] {
+            QObject::connect(socket, &QTcpSocket::readyRead, &server, [socket, &suggestion_requests] {
                 auto request = socket->readAll();
+                if (request.startsWith("GET /suggest?q=")) {
+                    ++suggestion_requests;
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/x-suggestions+json\r\nConnection: close\r\n\r\n"
+                                  R"(["testphrase",["testphrase & more","testphrase two"]])");
+                    socket->disconnectFromHost();
+                    return;
+                }
                 auto background = request.startsWith("GET /black ") ? "#000000" : request.startsWith("GET /letterboxd ") ? "#14181c" : request.startsWith("GET /near ") ? "#13171b" : "white";
                 socket->write(QByteArray("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n"
                               "<style>body{background-color:") + background + "!important}</style><body>Read me"
@@ -1012,6 +1024,31 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             });
         }
     });
+    auto original_search = settings.search_engine_settings();
+    auto base = MUST(String::formatted("http://127.0.0.1:{}", server.serverPort()));
+    WebView::SearchEngine fixture_engine { "Fixture"_string, MUST(String::formatted("{}/search?q=%s", base)), MUST(String::formatted("{}/suggest?q=%s", base)) };
+    settings.add_custom_search_engine(fixture_engine);
+    settings.set_search_engine_settings({ fixture_engine, true });
+    auto* extra_rows = extra.current_tab()->findChild<QListWidget*>("keyboardResults");
+    extra_prompt->begin("search-engine Fix");
+    if (!extra_rows || extra_rows->count() != 1 || extra_rows->item(0)->text() != "Fixture")
+        return Error::from_string_literal("Custom engine missing in picker");
+    key(*extra_prompt, Qt::Key_Escape);
+    extra_prompt->begin("open -t testphrase");
+    if (!QTest::qWaitFor([&] { return extra_rows->count() == 2; }, 4000)
+        || extra_rows->currentRow() != -1 || extra_rows->item(0)->data(Qt::UserRole).toString() != QString("open -t http://127.0.0.1:%1/search?q=testphrase%20%26%20more").arg(server.serverPort()))
+        return Error::from_string_literal("Custom search suggestions failed or changed tab disposition");
+    key(*extra_prompt, Qt::Key_Escape);
+    static_cast<Ladybird::KeyboardPalette*>(private_editor)->begin("open privatephrase");
+    extra_prompt->begin("open sample.homelab");
+    QTest::qWait(300);
+    if (suggestion_requests != 1 || extra_rows->count() || private_rows->count())
+        return Error::from_string_literal("Private query or hostname reached autocomplete");
+    key(*extra_prompt, Qt::Key_Escape);
+    outln("PASS private queries and local hostnames excluded from suggestions");
+    settings.set_search_engine_settings(original_search);
+    settings.remove_custom_search_engine(fixture_engine);
+    outln("PASS custom OpenSearch suggestions, encoded terms and new-tab disposition");
     auto set_theme = [&](QString const& value) {
         extra_prompt->begin(value);
         key(*extra_prompt, Qt::Key_Return);
@@ -1071,9 +1108,9 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         return Error::from_string_literal("Disabling global page theme failed");
     set_theme("page-theme auto");
     for (auto const& [path, expected] : std::initializer_list<std::pair<QString, QString>> {
-             { "/black", "rgb(48, 52, 70)" },
+             { "/black", "rgb(20, 24, 28)" },
              { "/letterboxd", "rgb(20, 24, 28)" },
-             { "/near", "rgb(48, 52, 70)" },
+             { "/near", "rgb(20, 24, 28)" },
              { "/", "rgb(255, 255, 255)" },
          }) {
         auto target = local.resolved(QUrl(path));

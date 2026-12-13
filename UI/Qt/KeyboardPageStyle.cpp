@@ -131,7 +131,7 @@ QString css(QUrl const& url, bool dark_canvas)
         if (!dark_canvas)
             return {};
         // Lift only the canvas. Preserve authored text, controls and branded surfaces.
-        return QString("@media screen and (forced-colors: none) { html, body { background-color: #303446 !important; } }");
+        return QString("@media screen and (forced-colors: none) { html, body { background-color: #14181c !important; } }");
     }
     for (auto const& p : palettes) {
         if (name != p.name)

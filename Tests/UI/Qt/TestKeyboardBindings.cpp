@@ -93,6 +93,13 @@ TEST_CASE(keyboard_bindings_reload_atomically)
     EXPECT(bindings.match("x", prefix) == "tab-close");
     for (auto const& value : bindings.entries())
         EXPECT(Ladybird::KeyboardBindings::parse(bindings.expand_alias(value)).has_value());
+    write(R"({"suggestions.host":"search.homelab","normal":{"th":"","tl":"","t":"tab-new",",bh":"back -t",",bl":"forward -t"}})");
+    EXPECT(bindings.load(path).isEmpty());
+    EXPECT(bindings.suggestions_host() == "search.homelab");
+    EXPECT(bindings.match("t", prefix) == "tab-new");
+    EXPECT(bindings.match("T", prefix) == "tab");
+    EXPECT(bindings.match(",bh", prefix) == "back -t");
+    EXPECT(bindings.match(",bl", prefix) == "forward -t");
     auto lookup = Ladybird::KeyboardBindings::vault_lookup_url(QUrl("https://user:secret@example.test:8443/login?token=value#fragment"), false);
     EXPECT(lookup.toEncoded() == "raycast://extensions/jomifepe/bitwarden/search?fallbackText=example.test");
     EXPECT(Ladybird::KeyboardBindings::vault_lookup_url(QUrl("about:settings"), true).isEmpty());

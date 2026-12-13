@@ -2,6 +2,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
 #include <LibWebView/HistoryStore.h>
 #include <LibWebView/SearchEngine.h>
 #include <UI/Qt/Application.h>
@@ -18,6 +20,7 @@
 #endif
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/StringUtils.h>
+#include <UI/Qt/SuggestionProvider.h>
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/Theme.h>
 
@@ -162,7 +165,16 @@ public:
         painter.drawText(viewport()->rect().adjusted(8, 4, -8, 0), Qt::AlignLeft | Qt::AlignTop, hint);
     }
 
+    void cancel_search()
+    {
+        ++generation;
+        if (provider)
+            provider->cancel();
+    }
+
     bool address_mode { false };
+    OwnPtr<SuggestionProvider> provider;
+    u64 generation { 0 };
 };
 
 KeyboardPalette::KeyboardPalette(Tab& tab, QBoxLayout& layout, std::function<void(QString const&)> submit)
@@ -193,6 +205,7 @@ KeyboardPalette::KeyboardPalette(Tab& tab, QBoxLayout& layout, std::function<voi
     connect(this, &QLineEdit::textChanged, this, [this] {
         if (isHidden())
             return;
+        static_cast<AddressResults*>(m_rows)->cancel_search();
         auto input = Application::the().keyboard_bindings().expand_alias(text());
         if (input.startsWith("open ")) {
             // Leave the last frame on screen, but invalidate its selection immediately.
@@ -412,6 +425,7 @@ void KeyboardPalette::begin(QString const& initial)
 
 void KeyboardPalette::dismiss()
 {
+    static_cast<AddressResults*>(m_rows)->cancel_search();
     m_address_timer->stop();
     if (m_panel) {
         qApp->removeEventFilter(this);
@@ -435,6 +449,7 @@ void KeyboardPalette::add_row(QString const& label, QString const& command, Tab*
 
 void KeyboardPalette::refresh()
 {
+    static_cast<AddressResults*>(m_rows)->cancel_search();
     m_address_timer->stop();
     m_rows->setUpdatesEnabled(false);
     m_rows->clear();
@@ -467,6 +482,16 @@ void KeyboardPalette::refresh()
             auto name = qstring_from_ak_string(engine.name);
             if (matches(name))
                 add_row(name, prefix + name);
+        }
+        auto settings = Application::settings().serialize_json();
+        if (auto search = settings.as_object().get_object("searchEngine"sv); search.has_value()) {
+            if (auto custom = search->get_array("custom"sv); custom.has_value()) {
+                custom->for_each([&](JsonValue const& item) {
+                    auto name = qstring_from_ak_string(item.as_object().get_string("name"sv).value());
+                    if (matches(name))
+                        add_row(name, prefix + name);
+                });
+            }
         }
     } else if (verb == "unblock-site") {
         for (auto const& host : blocked_sites()) {
@@ -556,9 +581,38 @@ void KeyboardPalette::refresh()
     }
     auto const& theme = Theme::keyboard_theme();
     bool address = verb == "open" && first_space >= 0;
-    static_cast<AddressResults*>(m_rows)->address_mode = address;
-    auto height = address ? m_rows->fontMetrics().height() + (theme.active() && theme.radius ? 10 : 6) : qMax(0, m_rows->sizeHintForRow(0));
     auto limit = theme.active() ? theme.rows : 6;
+    auto& results = *static_cast<AddressResults*>(m_rows);
+    results.address_mode = address;
+    auto const& search = Application::settings().search_engine_settings();
+    // Only send plain search terms after local matches have been exhausted.
+    static QRegularExpression const terms(R"(^!?[\p{L}\p{N}][\p{L}\p{M}\p{N} '-]*$)");
+    if (address && browser && browser->is_private() == WebView::IsPrivate::No && !results.count()
+        && search.suggestions && search.engine.has_value() && search.engine->suggestions_url.has_value()
+        && (bindings.suggestions_host().isEmpty() || QUrl(qstring_from_ak_string(*search.engine->suggestions_url)).host() == bindings.suggestions_host())
+        && query.size() >= 3 && query.size() <= 128 && terms.match(query).hasMatch()
+        && !WebView::classify_user_input(ak_string_from_qstring(query)).url.has_value()) {
+        if (!results.provider)
+            results.provider = make<SuggestionProvider>(WebView::IsPrivate::No);
+        auto engine = *search.engine;
+        results.provider->on_suggestions = [this, &results, prefix, engine, limit](auto id, auto suggestions, auto kind) {
+            if (kind != WebView::AutocompleteResultKind::Final || id != results.generation || isHidden() || results.count())
+                return;
+            for (auto const& suggestion : suggestions) {
+                if (suggestion.source != WebView::AutocompleteSuggestionSource::Search || suggestion.is_verbatim)
+                    continue;
+                // The provider supplies data only. Even URL-shaped text stays a search.
+                auto url = engine.format_search_query_for_navigation(suggestion.text);
+                add_row(qstring_from_ak_string(engine.name) + "   " + qstring_from_ak_string(suggestion.text), prefix + qstring_from_ak_string(url));
+                if (results.count() >= limit)
+                    break;
+            }
+            results.setCurrentRow(-1);
+            results.viewport()->update();
+        };
+        results.provider->query(results.generation, ak_string_from_qstring(query), limit + 1);
+    }
+    auto height = address ? m_rows->fontMetrics().height() + (theme.active() && theme.radius ? 10 : 6) : qMax(0, m_rows->sizeHintForRow(0));
     auto visible_rows = address ? limit : qMin(limit, m_rows->count());
     if (m_panel) {
         // Include the delegate's leading. Reserve the same height for empty address results.
