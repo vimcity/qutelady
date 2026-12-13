@@ -66,6 +66,7 @@
 #include <UI/Qt/EventLoopImplementationQt.h>
 #include <UI/Qt/ExternalURLHandler.h>
 #include <UI/Qt/HistoryPage.h>
+#include <UI/Qt/KeyboardPageStyle.h>
 #include <UI/Qt/KeyboardTheme.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/PageCard.h>
@@ -1155,6 +1156,9 @@ void Application::initialize_platform_actions(PageOptions const& options)
 {
     if (browser_options().vim_navigation) {
         auto error = Theme::load_keyboard_theme(m_keyboard_config_path);
+        auto page_error = KeyboardPageStyle::load(m_keyboard_config_path);
+        if (error.isEmpty())
+            error = page_error;
         if (!error.isEmpty() && m_keyboard_config_error.isEmpty())
             m_keyboard_config_error = error;
     }

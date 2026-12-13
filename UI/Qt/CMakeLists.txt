@@ -44,6 +44,7 @@ add_library(ladybird_impl STATIC
     InputMethodUtils.cpp
     KeyboardInspector.cpp
     KeyboardRecovery.cpp
+    KeyboardPageStyle.cpp
     KeyboardPalette.cpp
     KeyboardBindings.cpp
     KeyboardUserscript.cpp

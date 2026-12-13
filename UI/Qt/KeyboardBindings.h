@@ -126,6 +126,8 @@ enum class KeyboardAction {
     Quit,
     SaveClose,
     SaveQuit,
+    PageTheme,
+    SiteTheme,
     ReloadConfig,
     Userscript,
     VaultSearch,

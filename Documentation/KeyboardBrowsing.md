@@ -140,6 +140,32 @@ Color overrides accept `#RRGGBB`. Each suffix below forms a separate key, for ex
 | Completions | `completion.fg`, `completion.odd.bg`, `completion.even.bg`, `completion.selected.bg`, `completion.selected.fg` |
 | Hints | `hints.bg`, `hints.fg` |
 
+## Theme websites
+
+Use `:page-theme frappe` to soften light and black pages without changing the browser controls. Open `:page-theme` to browse the available choices. Themes apply to HTTP and HTTPS pages in open tabs and on future visits.
+
+| Command | Result |
+| --- | --- |
+| `:page-theme frappe` | Set the default for websites |
+| `:site-theme nord` | Override the current hostname, across ports and both HTTP and HTTPS |
+| `:site-theme off` | Use the site's own colors even with a global theme |
+| `:site-theme inherit` | Remove this host's override |
+| `:page-theme off` | Disable the default, leaving host choices in place |
+
+Available palettes are Catppuccin Frappé (`frappe`), Catppuccin Mocha (`mocha`), `kanagawa`, `tokyo-night`, `everforest` and `nord`. Use an alias in keyboard.json or bind one of the commands to a key. Browser tabs and the command palette still use `:theme`.
+
+Changes are saved in `page-themes.json` beside `keyboard.json`. The key `*` selects the default. Other keys are exact lowercase hostnames, with no paths or wildcards. Private windows can use existing rules but cannot save a hostname. To reset every choice, replace the file with `{}` and run `:config-reload`.
+
+```json
+{
+  "*": "frappe",
+  "github.com": "kanagawa",
+  "docs.example.org": "off"
+}
+```
+
+These are built-in screen stylesheets, with extra color variables for GitHub. They leave image and video pixels alone. Custom widgets, embedded frames and sites with their own CSS may keep some original colors. Use `:site-theme off` for a broken layout. The browser does not download user scripts or external styles for this feature.
+
 ## Change bindings
 
 For the local development build, the default config is `~/Library/Preferences/LadybirdKeyboard/Profiles/developer/keyboard.json`. With `--profile-path=/absolute/path`, it is `/absolute/path/config/keyboard.json`. When `XDG_CONFIG_HOME` is set, it replaces `~/Library/Preferences`. JSON uses the Qt parser bundled with the browser.

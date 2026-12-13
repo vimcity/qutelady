@@ -14,6 +14,8 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QSplitter>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtCore/qtestsupport_core.h>
 #include <UI/Qt/Application.h>
@@ -21,6 +23,7 @@
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
+#include <UI/Qt/KeyboardPageStyle.h>
 #include <UI/Qt/KeyboardPalette.h>
 #include <UI/Qt/KeyboardTheme.h>
 #include <UI/Qt/StringUtils.h>
@@ -769,6 +772,78 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     auto* extra_prompt = static_cast<Ladybird::KeyboardPalette*>(extra.current_tab()->findChild<QLineEdit*>("keyboardCommand"));
     if (!extra_prompt)
         return Error::from_string_literal("Extra window command palette missing");
+    QTcpServer server;
+    if (!server.listen(QHostAddress::LocalHost))
+        return Error::from_string_literal("No loopback listener for the page theme fixture");
+    QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+        while (auto* socket = server.nextPendingConnection()) {
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket] {
+                socket->readAll();
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n"
+                              "<style>body{background-color:white!important}</style><body>Read me"
+                              "<script>setInterval(()=>{document.title=getComputedStyle(document.body).backgroundColor},50)</script>");
+                socket->disconnectFromHost();
+            });
+        }
+    });
+    auto set_theme = [&](QString const& value) {
+        extra_prompt->begin(value);
+        key(*extra_prompt, Qt::Key_Return);
+    };
+    auto themed = [&](QString const& color) {
+        return QTest::qWaitFor([&] { return extra.current_tab()->title() == color; }, 6000);
+    };
+    set_theme("page-theme frappe");
+    if (!Ladybird::KeyboardPageStyle::css(extra_url).contains("#303446")
+        || !Ladybird::KeyboardPageStyle::css(QUrl("about:settings")).isEmpty()
+        || !Ladybird::KeyboardPageStyle::css(QUrl("https://github.com")).contains("--bgColor-default")
+        || Ladybird::KeyboardPageStyle::css(QUrl("https://github.com.example.org")).contains("--bgColor-default"))
+        return Error::from_string_literal("Page theme scope failed");
+    auto local = QUrl(QString("http://127.0.0.1:%1/").arg(server.serverPort()));
+    extra.current_tab()->navigate(*ak_url_from_qurl(local));
+    if (!themed("rgb(48, 52, 70)")) {
+        warnln("Page theme fixture title: {}", ak_byte_string_from_qstring(extra.current_tab()->title()));
+        return Error::from_string_literal("Global page theme failed on navigation");
+    }
+    for (auto const& [preset, color] : std::initializer_list<std::pair<QString, QString>> {
+             { "kanagawa", "rgb(31, 31, 40)" },
+             { "tokyo-night", "rgb(36, 40, 59)" },
+             { "everforest", "rgb(45, 53, 59)" },
+             { "mocha", "rgb(30, 30, 46)" },
+         }) {
+        set_theme("page-theme " + preset);
+        if (!themed(color))
+            return Error::from_string_literal("Live page palette mismatch");
+    }
+    set_theme("page-theme frappe");
+    private_window.current_tab()->navigate(*ak_url_from_qurl(local));
+    if (!QTest::qWaitFor([&] { return private_window.current_tab()->title() == "rgb(48, 52, 70)"; }, 6000))
+        return Error::from_string_literal("Private window did not inherit the global style");
+    static_cast<Ladybird::KeyboardPalette*>(private_editor)->begin("site-theme off");
+    key(*private_editor, Qt::Key_Return);
+    QFile page_config(config.filePath("page-themes.json"));
+    if (!page_config.open(QIODevice::ReadOnly) || page_config.readAll().contains("127.0.0.1"))
+        return Error::from_string_literal("Private page theme persisted a host");
+    page_config.close();
+    set_theme("site-theme nord");
+    if (!Ladybird::KeyboardPageStyle::load(app->keyboard_config_path()).isEmpty()
+        || !Ladybird::KeyboardPageStyle::css(local).contains("#2e3440"))
+        return Error::from_string_literal("Site theme did not survive configuration reload");
+    if (!themed("rgb(46, 52, 64)") || !Ladybird::KeyboardPageStyle::css(QUrl("https://example.org")).contains("#303446"))
+        return Error::from_string_literal("Per-host page theme override failed");
+    set_theme("site-theme off");
+    if (!themed("rgb(255, 255, 255)"))
+        return Error::from_string_literal("Disabling site theme did not restore author colors");
+    set_theme("site-theme inherit");
+    if (!themed("rgb(48, 52, 70)"))
+        return Error::from_string_literal("Page theme inheritance failed");
+    set_theme("page-theme off");
+    if (!themed("rgb(255, 255, 255)"))
+        return Error::from_string_literal("Disabling global page theme failed");
+    extra.current_tab()->navigate(*private_url);
+    if (!themed("Home"))
+        return Error::from_string_literal("Could not leave page theme fixture");
+    outln("PASS native page CSS on navigation, exact host, live override, off and inherit");
     extra_prompt->begin("wqa");
     key(*extra_prompt, Qt::Key_Return);
     auto saved = app->keyboard_recovery()->read_session("main");

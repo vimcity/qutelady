@@ -1483,6 +1483,14 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
         return;
     }
 
+    if (request == "set-page-theme") {
+        auto& target = page->page();
+        auto source = Utf16String::from_utf8(argument);
+        if (target.user_style().has_value() ? *target.user_style() != source : !source.is_empty())
+            target.set_user_style(move(source));
+        return;
+    }
+
     if (request == "clear-user-style") {
         page->page().set_user_style({});
         return;

@@ -8,6 +8,7 @@
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/KeyboardBindings.h>
+#include <UI/Qt/KeyboardPageStyle.h>
 #include <UI/Qt/KeyboardPalette.h>
 #include <UI/Qt/KeyboardTheme.h>
 #include <UI/Qt/KeyboardUserscript.h>
@@ -273,6 +274,11 @@ void KeyboardPalette::refresh()
         for (auto const& name : KeyboardBindings::names()) {
             if (name.startsWith(prefix) && matches(name.mid(prefix.size())))
                 add_row(name, name);
+        }
+    } else if (verb == "page-theme" || verb == "site-theme") {
+        for (auto const& preset : KeyboardPageStyle::presets(verb == "site-theme")) {
+            if (matches(preset))
+                add_row(preset, prefix + preset);
         }
     } else if (verb == "theme") {
         for (auto preset : { "matte", "qute", "frappe", "native" }) {

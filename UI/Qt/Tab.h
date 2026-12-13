@@ -205,6 +205,7 @@ signals:
 
 private:
     void create_tab_shell();
+    void apply_page_theme(QUrl const&);
     void initialize_keyboard_controls(QBoxLayout&);
     void execute_keyboard_command(QString const&);
     void show_keyboard_prompt(QString const&);

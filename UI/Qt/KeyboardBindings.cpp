@@ -11,6 +11,7 @@
 #include <QSaveFile>
 #include <QTemporaryFile>
 #include <QUrlQuery>
+#include <UI/Qt/KeyboardPageStyle.h>
 #include <UI/Qt/KeyboardBindings.h>
 #include <algorithm>
 #include <iterator>
@@ -263,6 +264,10 @@ QStringList KeyboardBindings::names()
     result.append("devtools-focus");
     for (auto position : { "left", "right", "top", "bottom", "window", "close", "console", "resources", "firefox", "enable", "disable" })
         result.append("devtools " + QString::fromLatin1(position));
+    for (bool site : { false, true }) {
+        for (auto const& preset : KeyboardPageStyle::presets(site))
+            result.append(QString(site ? "site-theme " : "page-theme ") + preset);
+    }
     result.append("theme matte");
     result.append("theme qute");
     result.append("theme frappe");
@@ -301,6 +306,11 @@ std::optional<KeyboardCommand> KeyboardBindings::parse(QString const& input)
         return KeyboardCommand { KeyboardAction::DevTools, "focus" };
     if (text.startsWith("devtools ") && names().contains(text))
         return KeyboardCommand { KeyboardAction::DevTools, text.mid(9) };
+    for (bool site : { false, true }) {
+        auto verb = QString(site ? "site-theme" : "page-theme");
+        if (text == verb || (text.startsWith(verb + ' ') && KeyboardPageStyle::presets(site).contains(text.mid(verb.size() + 1))))
+            return KeyboardCommand { site ? KeyboardAction::SiteTheme : KeyboardAction::PageTheme, text.mid(verb.size() + 1) };
+    }
     if (text == "theme matte" || text == "theme qute" || text == "theme frappe" || text == "theme native")
         return KeyboardCommand { KeyboardAction::ReloadConfig, text.mid(6) };
     if (text == "run")

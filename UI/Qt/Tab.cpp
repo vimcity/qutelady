@@ -31,6 +31,7 @@
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/JavaScriptDialog.h>
 #include <UI/Qt/KeyboardInspector.h>
+#include <UI/Qt/KeyboardPageStyle.h>
 #include <UI/Qt/KeyboardPalette.h>
 #include <UI/Qt/KeyboardTheme.h>
 #include <UI/Qt/KeyboardUserscript.h>
@@ -227,6 +228,14 @@ static void position_toolbar_popover(Popover& popover, QWidget& anchor, QLabel* 
         move_popover_above(popover, *origin, PopoverAlignment::Trailing);
     else
         move_popover_below(popover, anchor, alignment);
+}
+
+void Tab::apply_page_theme(QUrl const& target)
+{
+    if (!is_loaded() || !m_keyboard_prompt)
+        return;
+    auto css = KeyboardPageStyle::css(target);
+    HubConnection::the().async_view_debug_request(view().view_id(), "set-page-theme"sv, ak_byte_string_from_qstring(css));
 }
 
 void Tab::initialize_keyboard_controls(QBoxLayout& layout)
@@ -983,17 +992,44 @@ void Tab::execute_keyboard_command(QString const& text)
     case Recover:
         show_url_recovery();
         break;
+    case PageTheme:
+    case SiteTheme: {
+        bool site = command->action == SiteTheme;
+        if (command->argument.isEmpty()) {
+            show_keyboard_prompt(site ? "site-theme " : "page-theme ");
+            break;
+        }
+        if (site && m_window->is_private() == WebView::IsPrivate::Yes) {
+            m_view->on_keyboard_status(tr("Site themes cannot be saved in private windows"));
+            break;
+        }
+        auto target = QUrl(qstring_from_ak_string(url().serialize()));
+        if (site && target.isEmpty())
+            break;
+        auto error = KeyboardPageStyle::save(Application::the().keyboard_config_path(), command->argument, site ? target : QUrl {});
+        if (error.isEmpty()) {
+            for (auto* widget : QApplication::topLevelWidgets()) {
+                if (auto* browser = qobject_cast<BrowserWindow*>(widget))
+                    browser->for_each_tab([](Tab& tab) { tab.apply_page_theme(QUrl(qstring_from_ak_string(tab.url().serialize()))); });
+            }
+        }
+        m_view->on_keyboard_status(error.isEmpty() ? (site ? tr("Site theme · %1") : tr("Page theme · %1")).arg(command->argument) : error);
+        break;
+    }
     case ReloadConfig: {
         auto error = command->argument.isEmpty() ? Application::the().reload_keyboard_bindings() : QString {};
         if (error.isEmpty())
             error = Theme::load_keyboard_theme(Application::the().keyboard_config_path(), command->argument);
         if (error.isEmpty()) {
+            if (command->argument.isEmpty())
+                error = KeyboardPageStyle::load(Application::the().keyboard_config_path());
             Theme::notify_widgets_of_palette_change();
             for (auto* widget : QApplication::topLevelWidgets()) {
                 if (auto* browser = qobject_cast<BrowserWindow*>(widget)) {
                     browser->tab_widget().update_tab_layout();
                     browser->for_each_tab([](Tab& tab) {
                         if (tab.m_keyboard_status) {
+                            tab.apply_page_theme(QUrl(qstring_from_ak_string(tab.url().serialize())));
                             Theme::style_keyboard_status(*tab.m_keyboard_status);
                             Theme::style_keyboard_status(*tab.m_keyboard_origin);
                             if (auto* rows = tab.findChild<QListWidget*>("keyboardResults"))
@@ -1184,6 +1220,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
     view().on_top_level_navigation_commit = [this] {
         if (m_keyboard_inspector)
             m_keyboard_inspector->navigation_started();
+        apply_page_theme(QUrl(qstring_from_ak_string(url().serialize())));
         view().reset_document_keyboard_mode();
         m_keyboard_last_command.clear();
         m_is_waiting_for_response = false;
@@ -1202,6 +1239,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
         m_location_edit->set_url(url);
         if (m_keyboard_origin) {
             auto address = QUrl(qstring_from_ak_string(url.serialize()));
+            apply_page_theme(address);
             auto origin = address.scheme() + ":";
             if (!address.host().isEmpty())
                 origin += "//" + address.adjusted(QUrl::RemoveUserInfo).authority(QUrl::FullyEncoded);
