@@ -636,7 +636,7 @@ void EventLoop::process_input_events() const
                             auto focused_navigable = page.hosted_focused_navigable();
                             auto document = focused_navigable ? focused_navigable->active_document() : nullptr;
                             if (document && document->focused_area().ptr() == editor.ptr()) {
-                                run_unfocusing_steps(editor.ptr());
+                                document->run_unfocusing_steps(*editor.ptr());
                                 return EventResult::Handled;
                             }
                         }
