@@ -27,6 +27,8 @@ struct WEBVIEW_API BrowserArguments {
     Optional<u32> screenshot_delay;
     Optional<StringView> screenshot_path;
     bool new_window { false };
+    bool disable_vim_navigation { false };
+    bool recover_blank { false };
     bool private_window { false };
     Optional<i64> replace_browser_from_before;
     StringView stats_log_directory;

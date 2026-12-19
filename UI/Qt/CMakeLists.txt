@@ -47,6 +47,13 @@ add_library(ladybird_impl STATIC
     HubWindow.cpp
     Icon.cpp
     InputMethodUtils.cpp
+    KeyboardInspector.cpp
+    KeyboardRecovery.cpp
+    KeyboardPageStyle.cpp
+    KeyboardStylus.cpp
+    KeyboardPalette.cpp
+    KeyboardBindings.cpp
+    KeyboardUserscript.cpp
     JavaScriptDialog.cpp
     LadybirdButton.cpp
     LocationEdit.cpp

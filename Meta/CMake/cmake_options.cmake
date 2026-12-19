@@ -40,7 +40,7 @@ option(ENABLE_INSTALL_HEADERS "Enable installing headers" ON)
 option(ENABLE_INSTALL_FREEDESKTOP_FILES "Enable installing .desktop and .service files" ${freedesktop_files_default})
 option(LADYBIRD_ENABLE_CPPTRACE "Enable use of cpptrace as the default library for stacktraces. If not available falls back to backtrace.h" ON)
 option(LADYBIRD_ENABLE_UPDATE_CHECK "Check for newer releases of Ladybird" ON)
-option(LADYBIRD_ENABLE_SPARKLE "Update the macOS app with Sparkle" ON)
+option(LADYBIRD_ENABLE_SPARKLE "Update the macOS app with Sparkle" OFF)
 if (NOT LADYBIRD_ENABLE_UPDATE_CHECK)
     # Sparkle only installs the releases that the update check finds.
     set(LADYBIRD_ENABLE_SPARKLE OFF)
@@ -58,10 +58,9 @@ set(LADYBIRD_VERSION "" CACHE STRING "Version of a release, such as 2026.46.0")
 set(LADYBIRD_BROWSER_VERSION "${PROJECT_VERSION}")
 
 # Development builds have a bundle identifier of their own, so that macOS does not take them for copies of the release.
-set(LADYBIRD_BUNDLE_IDENTIFIER "org.ladybird.Ladybird.Development")
+set(LADYBIRD_BUNDLE_IDENTIFIER "local.LadybirdKeyboard")
 if (NOT LADYBIRD_VERSION STREQUAL "")
     set(LADYBIRD_BROWSER_VERSION "${LADYBIRD_VERSION}")
-    set(LADYBIRD_BUNDLE_IDENTIFIER "org.ladybird.Ladybird")
 endif()
 
 # The stage of development that releases are in, if any, such as Alpha or Beta.

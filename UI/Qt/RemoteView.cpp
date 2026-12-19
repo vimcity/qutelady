@@ -22,6 +22,7 @@
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
+#include <UI/Qt/KeyboardTheme.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/RemoteView.h>
 #include <UI/Qt/StringUtils.h>
@@ -366,6 +367,16 @@ void RemoteView::enqueue_input_event(Web::InputEvent event)
     }
 
     auto input_id = m_next_input_id++;
+    if (Application::browser_options().vim_navigation) {
+        auto may_change_focus = event.visit(
+            [](Web::KeyEvent const&) { return true; },
+            [](Web::MouseEvent const& mouse) {
+                return mouse.type == Web::MouseEvent::Type::MouseDown || mouse.type == Web::MouseEvent::Type::MouseUp;
+            },
+            [](auto const&) { return false; });
+        if (may_change_focus)
+            m_focus_changing_input_ids.set(input_id);
+    }
     event.visit(
         [&](Web::KeyEvent& event) {
             m_input_in_hub.set(input_id, move(event.browser_data));
@@ -426,6 +437,14 @@ NonnullRefPtr<Core::Promise<ByteString>> RemoteView::selected_text()
     return promise;
 }
 
+void RemoteView::update_vim_link_hints(u8 command, u8 first, u8 second)
+{
+    auto const& theme = Theme::keyboard_theme();
+    auto enabled = theme.active();
+    HubConnection::the().async_view_vim_link_hints(view_id(), command, first, second,
+        enabled ? theme.color("hints.bg").rgb() : 0, enabled ? theme.color("hints.fg").rgb() : 0, enabled ? theme.hints_size : 0);
+}
+
 void RemoteView::did_get_selected_text(u64 request_id, Optional<ByteString> text)
 {
     auto promise = m_pending_selected_text.take(request_id);
@@ -454,7 +473,20 @@ void RemoteView::did_finish_close_preflight(u64 request_id, bool may_close)
         (*on_complete)(may_close);
 }
 
-NonnullRefPtr<Core::Promise<String>> RemoteView::request_page_dumps()
+NonnullRefPtr<Core::Promise<String>> RemoteView::evaluate_console(String const& source)
+{
+    auto promise = Core::Promise<String>::construct();
+    if (!m_view_id || source.bytes().size() > 65536) {
+        promise->reject(Error::from_errno(EINVAL));
+        return promise;
+    }
+    auto request_id = m_next_request_id++;
+    m_pending_page_dumps.set(request_id, promise);
+    HubConnection::the().async_view_keyboard_console(view_id(), request_id, source);
+    return promise;
+}
+
+NonnullRefPtr<Core::Promise<String>> RemoteView::request_page_dumps(u8 section)
 {
     auto promise = Core::Promise<String>::construct();
     if (m_view_id == 0) {
@@ -463,7 +495,7 @@ NonnullRefPtr<Core::Promise<String>> RemoteView::request_page_dumps()
     }
     auto request_id = m_next_request_id++;
     m_pending_page_dumps.set(request_id, promise);
-    HubConnection::the().async_view_request_page_dumps(view_id(), request_id);
+    HubConnection::the().async_view_request_page_dumps(view_id(), request_id, section);
     return promise;
 }
 

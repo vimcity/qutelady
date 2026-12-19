@@ -22,6 +22,7 @@
 #include <LibWeb/Dump.h>
 #include <LibWeb/HTML/DocumentState.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
+#include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Navigation.h>
@@ -66,6 +67,12 @@ void dump_tree(StringBuilder& builder, DOM::Node const& node)
     static int indent = 0;
     for (int i = 0; i < indent; ++i)
         builder.append("  "sv);
+    // Passwords can occur in both the value attribute and the UA shadow tree.
+    // Keep all attributes and children of these controls out of text snapshots.
+    if (auto const* input = as_if<HTML::HTMLInputElement>(node); input && input->type_state() == HTML::HTMLInputElement::TypeAttributeState::Password) {
+        builder.append("<input type=password [redacted]>\n"sv);
+        return;
+    }
     if (auto const* element = as_if<DOM::Element>(node)) {
         auto namespace_prefix = [&] -> Utf16FlyString {
             auto const& namespace_uri = element->namespace_uri();

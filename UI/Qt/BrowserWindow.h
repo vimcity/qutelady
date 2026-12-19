@@ -191,6 +191,7 @@ public:
     QIcon favicon_for_unloaded_tab(URL::URL const&, Optional<WebView::HistoryEntry> const&) const;
     Optional<SessionWindowId> session_window_id() const { return m_session_window_id; }
 
+    QList<QUrl> keyboard_session_urls() const;
     int tab_count() { return m_tabs_container->count(); }
     int tab_index(Tab*);
     Tab* tab_at(int index) const { return m_tabs_container->tab(index); }
@@ -228,6 +229,7 @@ public:
     void update_tab_audio_button(Tab&);
     // Opens a window's restored tabs, keeping the session rows the store re-adopted for them.
     void restore_tabs(Vector<RestoredSessionTab> const&, i64 active_tab_index);
+    void activate_last_tab();
     Tab* current_tab() const { return m_current_tab; }
 
     enum class PageCardSlot : u8 {
@@ -421,6 +423,7 @@ private:
     Vector<QShortcut*> m_extension_shortcuts;
     HashTable<String> m_extension_digit_shortcuts;
     Tab* m_current_tab { nullptr };
+    QPointer<Tab> m_last_focused_tab;
 
     struct SidebarLayout {
         bool vertical_tabs_enabled { false };

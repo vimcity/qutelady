@@ -327,6 +327,19 @@ impl Handler for Rc<Service> {
         Ok(())
     }
 
+    fn view_keyboard_console(&mut self, message: messages::ViewKeyboardConsole) -> Result<(), Misbehavior> {
+        if let Some(view) = self.browser.find(message.view_id) {
+            message.apply(view);
+        } else {
+            self.post(events::ViewPageDumps {
+                view_id: message.view_id,
+                request_id: message.request_id,
+                dumps: None,
+            });
+        }
+        Ok(())
+    }
+
     fn view_request_page_dumps(&mut self, message: messages::ViewRequestPageDumps) -> Result<(), Misbehavior> {
         if let Some(view) = self.browser.find(message.view_id) {
             message.apply(view);
@@ -525,6 +538,7 @@ impl Handler for Rc<Service> {
         set_shows_compositor_layers => SetShowsCompositorLayers,
         dump_cookies => DumpCookies,
         crash_compositor_process => CrashCompositorProcess,
+        keyboard_devtools => KeyboardDevtools,
         launch_devtools_client => LaunchDevtoolsClient,
         reset_private_browsing_session => ResetPrivateBrowsingSession,
         ui_info_changed => UiInfoChanged,
@@ -657,6 +671,8 @@ impl Handler for Rc<Service> {
         view_color_picker_update => ViewColorPickerUpdate,
         view_date_picker_closed => ViewDatePickerClosed,
         view_select_dropdown_closed => ViewSelectDropdownClosed,
+        view_vim_link_hints => ViewVimLinkHints,
+        view_scroll_for_vim_navigation => ViewScrollForVimNavigation,
         view_toggle_page_mute_state => ViewTogglePageMuteState,
         view_take_and_save_screenshot => ViewTakeAndSaveScreenshot,
         view_request_close => ViewRequestClose,

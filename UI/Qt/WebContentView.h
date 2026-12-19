@@ -10,6 +10,7 @@
 #include <AK/Array.h>
 #include <AK/ByteString.h>
 #include <AK/Function.h>
+#include <AK/HashTable.h>
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/Vector.h>
@@ -36,7 +37,9 @@
 #include <LibWebCommon/Page/QueuedInputEvent.h>
 #include <QColor>
 #include <QCursor>
+#include <QElapsedTimer>
 #include <QImage>
+#include <QKeyEvent>
 #include <QPixmap>
 #include <QPointer>
 #include <QTimer>
@@ -63,6 +66,7 @@ class QCursor;
 
 namespace Ladybird {
 
+enum class KeyboardAction;
 class WaylandPointerLock;
 
 }
@@ -141,6 +145,19 @@ public:
     virtual void hideEvent(QHideEvent*) override;
     virtual void focusInEvent(QFocusEvent*) override;
     virtual void focusOutEvent(QFocusEvent*) override;
+
+    Function<void(QString const&)> on_vim_browser_command;
+    Function<void(bool)> on_keyboard_insert_mode_changed;
+    void start_keyboard_hints(KeyboardAction);
+    void enter_keyboard_insert_mode();
+    void enter_keyboard_passthrough();
+    void start_keyboard_mode(KeyboardAction);
+    void reset_document_keyboard_mode();
+    Function<void(QString const&)> on_keyboard_status;
+    void reset_vim_prefix();
+    void set_vim_editing_popup(QWidget*);
+    void cancel_vim_link_hints();
+
     void update_page_focus();
     void update_input_panel();
     void show_input_panel_for_click();
@@ -333,6 +350,38 @@ private:
     bool m_follows_mouse_while_inactive { false };
 
     Optional<ByteString> m_tooltip_text;
+    QWidget* vim_popup_input_target() const;
+    bool vim_page_routing_enabled() const;
+    bool vim_editor_has_keys() const;
+    void update_keyboard_mode_status();
+    bool route_vim_key(QKeyEvent&);
+    bool handle_vim_key(QKeyEvent const&);
+    void schedule_vim_key_dispatch();
+    void drain_vim_keys();
+
+    char m_vim_hint_mode { 0 };
+    char m_vim_hint_prefix { 0 };
+    bool m_vim_field_focus_pending { false };
+    bool m_vim_leaving_editor { false };
+    bool handle_keyboard_caret(QKeyEvent const&);
+    bool m_keyboard_caret { false };
+    bool m_keyboard_selecting { false };
+    char m_keyboard_register_action { 0 };
+    QChar m_keyboard_recording;
+    QMap<QChar, QStringList> m_keyboard_macros;
+    bool m_keyboard_passthrough { false };
+    int m_keyboard_count { 0 };
+    bool m_vim_insert_mode { false };
+    bool m_keyboard_insert_displayed { false };
+    QPointer<QWidget> m_vim_editing_popup;
+    bool m_vim_ime_composing { false };
+    bool m_vim_drain_scheduled { false };
+    bool m_vim_replaying_key { false };
+    QString m_keyboard_sequence;
+    QElapsedTimer m_vim_prefix;
+    Vector<OwnPtr<QKeyEvent>> m_vim_deferred_keys;
+    HashTable<int> m_vim_consumed_presses;
+
     QTimer m_tooltip_hover_timer;
 
     Gfx::IntSize m_viewport_size;

@@ -7,7 +7,20 @@
 #include <AK/Array.h>
 #include <AK/Math.h>
 #include <LibWebView/Settings.h>
+#include <UI/Qt/KeyboardTheme.h>
 #include <UI/Qt/Theme.h>
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLayout>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QLockFile>
+#include <QSaveFile>
 
 #include <QAccessibilityHints>
 #include <QGuiApplication>
@@ -35,8 +48,22 @@ Optional<bool> desktop_prefers_dark()
     return s_desktop_prefers_dark;
 }
 
+static KeyboardTheme s_keyboard;
+
+KeyboardTheme const& keyboard_theme()
+{
+    return s_keyboard;
+}
+
+bool KeyboardTheme::active() const
+{
+    return preset != "native" && !has_increased_contrast();
+}
+
 bool is_dark()
 {
+    if (s_keyboard.active())
+        return true;
     switch (s_interface_theme) {
     case WebView::ThemePreference::Light:
         return false;
@@ -356,6 +383,304 @@ static PanelColors derive_panel(PanelColors const& neutral, Optional<QColor> con
     return colors;
 }
 
+static ChromeColors s_keyboard_chrome;
+static PanelColors s_keyboard_panel;
+
+QString load_keyboard_theme(QString const& config_path, QString const& preset)
+{
+    QFile file(QFileInfo(config_path).dir().filePath("theme.json"));
+    QLockFile lock(file.fileName() + ".lock");
+    if (!preset.isEmpty() && (QFileInfo(file).isSymLink() || !lock.tryLock(0)))
+        return "theme.json: cannot safely edit this file";
+    KeyboardTheme next;
+    QJsonObject root;
+    if (file.exists()) {
+        if (!file.open(QIODevice::ReadOnly))
+            return "theme.json: " + file.errorString();
+        QJsonParseError error;
+        auto json = QJsonDocument::fromJson(file.readAll(), &error);
+        if (error.error != QJsonParseError::NoError || !json.isObject())
+            return "theme.json: expected a JSON object";
+        root = json.object();
+        file.close();
+    }
+    if (preset.startsWith("omnibar ")) {
+        auto mode = preset.mid(8);
+        if (mode == "toggle")
+            mode = s_keyboard.omnibar == "docked" ? s_keyboard.floating_style : "docked";
+        if (mode != "docked")
+            root.insert("omnibar.floating", mode);
+        else if (s_keyboard.omnibar != "docked")
+            root.insert("omnibar.floating", s_keyboard.omnibar);
+        root.insert("omnibar", mode);
+    } else if (!preset.isEmpty())
+        root.insert("preset", preset);
+    auto settings = root;
+    if (root.contains("omnibar"))
+        next.omnibar = root.take("omnibar").toString();
+    if (next.omnibar != "docked" && next.omnibar != "matte" && next.omnibar != "glass")
+        return "theme.json: omnibar must be docked, matte or glass";
+    if (root.contains("omnibar.floating"))
+        next.floating_style = root.take("omnibar.floating").toString();
+    if (next.floating_style != "matte" && next.floating_style != "glass")
+        return "theme.json: omnibar.floating must be matte or glass";
+    if (root.contains("preset"))
+        next.preset = root.take("preset").toString();
+    if (next.preset != "matte" && next.preset != "native" && next.preset != "qute" && next.preset != "frappe")
+        return "theme.json: preset must be matte, native, qute or frappe";
+
+    auto qute = next.preset == "qute";
+    auto base = qute ? "#1e1e2e" : "#303446";
+    auto crust = qute ? "#16141f" : "#232634";
+    auto mantle = qute ? "#221e35" : "#292c3c";
+    auto text = qute ? "#cdd6f4" : "#c6d0f5";
+    auto blue = qute ? "#89b4fa" : "#8caaee";
+    auto mauve = qute ? "#cba6f7" : "#ca9ee6";
+    auto pink = qute ? "#f5c2e7" : "#f4b8e4";
+    auto muted = qute ? "#a896d3" : "#a5adce";
+    auto selected = qute ? "#2d2b5f" : "#51576d";
+    next.colors = {
+        { "tabs.bg", mantle },
+        { "tabs.fg", muted },
+        { "tabs.selected.bg", blue },
+        { "tabs.selected.fg", base },
+        { "tabs.hover.bg", selected },
+        { "tabs.pinned.bg", qute ? "#313451" : "#414559" },
+        { "toolbar.bg", base },
+        { "toolbar.fg", text },
+        { "toolbar.muted", muted },
+        { "address.bg", crust },
+        { "address.focused.bg", mantle },
+        { "statusbar.normal.bg", crust },
+        { "statusbar.normal.fg", text },
+        { "statusbar.insert.bg", blue },
+        { "statusbar.insert.fg", base },
+        { "statusbar.caret.bg", mauve },
+        { "statusbar.caret.fg", base },
+        { "statusbar.selection.bg", pink },
+        { "statusbar.selection.fg", base },
+        { "statusbar.passthrough.bg", base },
+        { "statusbar.passthrough.fg", pink },
+        { "statusbar.command.bg", base },
+        { "statusbar.command.fg", text },
+        { "completion.fg", text },
+        { "completion.odd.bg", mantle },
+        { "completion.even.bg", crust },
+        { "completion.selected.bg", selected },
+        { "completion.selected.fg", text },
+        { "hints.bg", qute ? "#f5b041" : "#e5c890" },
+        { "hints.fg", base },
+    };
+    if (next.preset == "matte") {
+        next.family = QGuiApplication::font().family();
+        next.tabs_size = 13;
+        next.status_size = 13;
+        next.completion_size = 14;
+        next.padding = 10;
+        next.colors["tabs.bg"] = "#202128";
+        next.colors["tabs.fg"] = "#c0c1ce";
+        next.colors["tabs.selected.bg"] = "#414351";
+        next.colors["tabs.selected.fg"] = "#faf9ff";
+        next.colors["tabs.hover.bg"] = "#333540";
+        next.colors["tabs.pinned.bg"] = "#2e303a";
+        next.colors["toolbar.bg"] = "#24252e";
+        next.colors["toolbar.fg"] = "#eeeef6";
+        next.colors["statusbar.normal.bg"] = "#202128";
+        next.colors["statusbar.normal.fg"] = "#c8bbff";
+        next.colors["statusbar.insert.bg"] = "#c8bbff";
+        next.colors["statusbar.caret.bg"] = "#edc58a";
+        next.colors["statusbar.selection.bg"] = "#f3b4d4";
+        next.colors["statusbar.command.bg"] = "#2b2c37";
+        next.colors["statusbar.command.fg"] = "#faf9ff";
+        next.colors["completion.odd.bg"] = "#24252e";
+        next.colors["completion.even.bg"] = "#262730";
+        next.colors["completion.fg"] = "#e1e1ef";
+        next.colors["completion.selected.bg"] = "#41475f";
+        next.colors["completion.selected.fg"] = "#ffffff";
+    }
+    if (root.contains("font.family")) {
+        next.family = root.take("font.family").toString().trimmed();
+        if (next.family.isEmpty() || next.family.size() > 128)
+            return "theme.json: invalid font.family";
+    }
+    struct Metric {
+        QString key;
+        int* value;
+        int minimum;
+        int maximum;
+    };
+    Metric metrics[] {
+        { "font.tabs", &next.tabs_size, 9, 16 },
+        { "font.statusbar", &next.status_size, 9, 24 },
+        { "font.completion", &next.completion_size, 9, 24 },
+        { "font.hints", &next.hints_size, 9, 26 },
+        { "tabs.max_width", &next.tab_width, 80, 480 },
+        { "completion.rows", &next.rows, 1, 12 },
+        { "padding", &next.padding, 0, 24 },
+        { "ui.radius", &next.radius, 0, 10 },
+    };
+    for (auto& metric : metrics) {
+        if (!root.contains(metric.key))
+            continue;
+        auto value = root.take(metric.key).toInt(-1);
+        if (value < metric.minimum || value > metric.maximum)
+            return QString("theme.json: %1 must be %2 to %3").arg(metric.key).arg(metric.minimum).arg(metric.maximum);
+        *metric.value = value;
+    }
+    for (auto it = root.begin(); it != root.end(); ++it) {
+        if (!next.colors.contains(it.key()))
+            return "theme.json: unknown option " + it.key();
+        auto hex = it.value().toString();
+        QColor color(hex);
+        if (hex.size() != 7 || !hex.startsWith('#') || !color.isValid())
+            return "theme.json: expected #RRGGBB for " + it.key();
+        next.colors[it.key()] = color;
+    }
+    if (!preset.isEmpty()) {
+        auto bytes = QJsonDocument(settings).toJson();
+        QSaveFile output(file.fileName());
+        if (!output.open(QIODevice::WriteOnly) || output.write(bytes) != bytes.size() || !output.commit())
+            return "theme.json: " + output.errorString();
+    }
+    auto chrome = dark_chrome;
+    chrome.strip = chrome.sidebar = next.color("tabs.bg");
+    chrome.toolbar = next.color("toolbar.bg");
+    chrome.field = next.color("address.bg");
+    chrome.field_focused = next.color("address.focused.bg");
+    chrome.text = chrome.icon = next.color("toolbar.fg");
+    chrome.muted = next.color("toolbar.muted");
+    chrome.hover = chrome.strip_hover = next.color("tabs.hover.bg");
+    chrome.separator = chrome.divider = next.color("address.bg");
+    auto panel = dark_panel;
+    panel.surface = chrome.toolbar;
+    panel.text = panel.body = chrome.text;
+    panel.muted = panel.shortcut = chrome.muted;
+    panel.pressed = chrome.hover;
+    panel.page = chrome.field;
+    s_keyboard_chrome = chrome;
+    s_keyboard_panel = panel;
+    s_keyboard = std::move(next);
+    return {};
+}
+
+static QFont keyboard_font(int size)
+{
+    QFont font(s_keyboard.family);
+    font.setPixelSize(size);
+    return font;
+}
+
+void style_keyboard_status(QLabel& label)
+{
+    auto* bar = label.parentWidget();
+    bool mode_label = label.objectName() == "keyboardMode";
+    if (mode_label) {
+        label.setAlignment(Qt::AlignCenter);
+        label.setMinimumWidth(0);
+    }
+    if (mode_label && bar) {
+        auto style = s_keyboard.active() ? QString("QWidget#keyboardStatusBar { background: %1; border-top: 1px solid rgba(255,255,255,25); }")
+                                               .arg(s_keyboard.color("statusbar.normal.bg").name())
+                                         : QString {};
+        if (bar->layout()) {
+            int inset = s_keyboard.active() && s_keyboard.radius ? 3 : 0;
+            bar->layout()->setContentsMargins(2 * inset, inset, 2 * inset, inset);
+        }
+        if (bar->styleSheet() != style)
+            bar->setStyleSheet(style);
+    }
+    if (!s_keyboard.active()) {
+        label.setStyleSheet({});
+        label.setFont({});
+        label.setContentsMargins(6, 0, 6, 0);
+        return;
+    }
+    auto text = label.text();
+    QString mode = "normal";
+    if (text == "INSERT")
+        mode = "insert";
+    else if (text == "CARET")
+        mode = "caret";
+    else if (text == "VISUAL")
+        mode = "selection";
+    else if (text.startsWith("PASSTHROUGH"))
+        mode = "passthrough";
+    label.setFont(keyboard_font(s_keyboard.status_size));
+    if (s_keyboard.radius) {
+        auto font = label.font();
+        font.setWeight(mode_label ? QFont::DemiBold : QFont::Normal);
+        label.setFont(font);
+        label.setContentsMargins(s_keyboard.padding, 2, s_keyboard.padding, 2);
+        if (mode_label) {
+            // Reserve the widest mode name, while allowing longer command feedback.
+            int width = 0;
+            for (auto name : { "NORMAL", "INSERT", "CARET", "VISUAL" })
+                width = qMax(width, label.fontMetrics().horizontalAdvance(QString::fromLatin1(name)));
+            label.setMinimumWidth(width + 2 * s_keyboard.padding + 6);
+        }
+        auto bg = s_keyboard.color("statusbar." + mode + ".bg");
+        auto fg = s_keyboard.color("statusbar." + mode + ".fg");
+        if (mode_label && mode == "normal")
+            bg = bg.lighter(145);
+        label.setStyleSheet(QString("background-color: %1; color: %2; border: 1px solid %3; border-radius: %4px;")
+                .arg(bg.name(), fg.name(), mode_label ? "rgba(255,255,255,32)" : "transparent")
+                .arg(s_keyboard.radius));
+        return;
+    }
+    label.setContentsMargins(s_keyboard.padding, 1, s_keyboard.padding, 1);
+    label.setStyleSheet(QString("background-color: %1; color: %2;")
+            .arg(s_keyboard.color("statusbar." + mode + ".bg").name(), s_keyboard.color("statusbar." + mode + ".fg").name()));
+}
+
+void style_keyboard_palette(QLineEdit& edit, QListWidget& rows)
+{
+    if (!s_keyboard.active()) {
+        edit.setAttribute(Qt::WA_MacShowFocusRect, true);
+        edit.setStyleSheet({});
+        rows.setStyleSheet({});
+        rows.setAlternatingRowColors(false);
+        edit.setFont({});
+        rows.setFont({});
+        return;
+    }
+    auto color = [](QString const& key) { return s_keyboard.color(key).name(); };
+    edit.setFont(keyboard_font(s_keyboard.status_size));
+    rows.setFont(keyboard_font(s_keyboard.completion_size));
+    if (s_keyboard.radius) {
+        rows.setAlternatingRowColors(false);
+        edit.setAttribute(Qt::WA_MacShowFocusRect, false);
+        edit.setStyleSheet(QString("QLineEdit { background: %1; color: %2; border: 1px solid rgba(255,255,255,38);"
+                                   "border-radius: %3px; margin: 4px 6px 6px; padding: 5px %4px;"
+                                   "selection-background-color: %5; selection-color: %6; }"
+                                   "QLineEdit:focus { border-color: %7; }")
+                .arg(color("statusbar.command.bg"), color("statusbar.command.fg"))
+                .arg(s_keyboard.radius).arg(s_keyboard.padding)
+                .arg(color("completion.selected.bg"), color("completion.selected.fg"), color("statusbar.insert.bg")));
+        rows.setStyleSheet(QString("QListWidget { background: %1; color: %2; border: 0; padding: 3px 5px; }"
+                                   "QScrollBar:vertical { background: %1; width: 7px; border: none; }"
+                                   "QScrollBar::handle:vertical { background: rgba(190,193,215,95); border-radius: 3px; min-height: 18px; }"
+                                   "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+                                   "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"
+                                   "QListWidget::item { padding: 4px %3px; border-radius: %4px; border: 1px solid transparent; }"
+                                   "QListWidget::item:hover { background: %5; }"
+                                   "QListWidget::item:selected { background: %6; color: %7; border-color: rgba(255,255,255,32); }")
+                .arg(color("completion.odd.bg"), color("completion.fg"))
+                .arg(s_keyboard.padding).arg(s_keyboard.radius)
+                .arg(color("tabs.hover.bg"), color("completion.selected.bg"), color("completion.selected.fg")));
+        return;
+    }
+    rows.setAlternatingRowColors(true);
+    edit.setStyleSheet(QString("QLineEdit { background: %1; color: %2; border: none; padding: 2px %3px; selection-background-color: %4; selection-color: %5; }")
+            .arg(color("statusbar.command.bg"), color("statusbar.command.fg"))
+            .arg(s_keyboard.padding)
+            .arg(color("completion.selected.bg"), color("completion.selected.fg")));
+    rows.setStyleSheet(QString("QListWidget { background: %1; alternate-background-color: %2; color: %3; border: none; }"
+                               "QListWidget::item { padding: 2px %4px; } QListWidget::item:selected { background: %5; color: %6; }")
+            .arg(color("completion.odd.bg"), color("completion.even.bg"), color("completion.fg"))
+            .arg(s_keyboard.padding)
+            .arg(color("completion.selected.bg"), color("completion.selected.fg")));
+}
+
 static ColorThemeDefinition s_color_theme;
 static ChromeColors s_light_chrome = light_chrome;
 static ChromeColors s_dark_chrome = dark_chrome;
@@ -376,6 +701,8 @@ ChromeColors const& chrome()
 {
     if (has_increased_contrast())
         return is_dark() ? dark_increased_contrast_chrome : light_increased_contrast_chrome;
+    if (s_keyboard.active())
+        return s_keyboard_chrome;
     return is_dark() ? s_dark_chrome : s_light_chrome;
 }
 
@@ -444,6 +771,8 @@ QPalette interface_palette(QPalette palette)
 
 PanelColors const& panel()
 {
+    if (s_keyboard.active())
+        return s_keyboard_panel;
     return is_dark() ? s_dark_panel : s_light_panel;
 }
 

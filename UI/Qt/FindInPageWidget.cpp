@@ -233,6 +233,12 @@ void FindInPageWidget::keyPressEvent(QKeyEvent* event)
         close_bar();
         break;
     case Qt::Key_Return:
+        if (property("keyboardReverse").isValid()) {
+            if (event->modifiers().testFlag(Qt::ShiftModifier) != property("keyboardReverse").toBool())
+                m_previous_button->click();
+            m_content_view->setFocus();
+            return;
+        }
         if (event->modifiers().testFlag(Qt::ShiftModifier))
             m_previous_button->click();
         else

@@ -49,7 +49,7 @@ static constexpr BrowserChromeLayoutPolicy browser_chrome_layout_policy()
     return {
         .expanded_sidebar_width = 236,
         .collapsed_sidebar_width = 52,
-        .toolbar_height = 40,
+        .toolbar_height = 34,
     };
 }
 

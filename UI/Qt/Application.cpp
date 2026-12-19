@@ -73,6 +73,8 @@
 #include <UI/Qt/ExtensionWindow.h>
 #include <UI/Qt/ExternalURLHandler.h>
 #include <UI/Qt/HistoryPage.h>
+#include <UI/Qt/KeyboardPageStyle.h>
+#include <UI/Qt/KeyboardTheme.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/PageCard.h>
 #include <UI/Qt/PictureInPictureWindow.h>
@@ -607,9 +609,9 @@ Hub::UIInfo Application::current_ui_info() const
 {
     QMessageBox dialog;
     dialog.setIcon(QMessageBox::Warning);
-    dialog.setText(QObject::tr(BROWSER_NAME " is already running, but it is not responding."));
-    dialog.setInformativeText(QObject::tr("To open " BROWSER_NAME " with this profile, the " BROWSER_NAME " that is running must be closed first. What its pages have not saved will be lost."));
-    auto* close_button = dialog.addButton(QObject::tr("Close " BROWSER_NAME), QMessageBox::DestructiveRole);
+    dialog.setText(QObject::tr("qutelady is already running, but it is not responding."));
+    dialog.setInformativeText(QObject::tr("To open qutelady with this profile, the running copy must be closed first. What its pages have not saved will be lost."));
+    auto* close_button = dialog.addButton(QObject::tr("Close qutelady"), QMessageBox::DestructiveRole);
     dialog.setDefaultButton(dialog.addButton(QMessageBox::Cancel));
     // NB: Nothing else of this launch is on the screen yet, so the question has to be where the user sees it.
     dialog.setWindowFlag(Qt::WindowStaysOnTopHint);
@@ -786,6 +788,8 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     m_settings = make<WebView::Settings>(WebView::Settings::create_from_json(TRY(JsonValue::from_string(state.settings_json))));
     create_session_store(state.data_directory, state.persists_sessions);
     create_history_store(state.data_directory, state.uses_sql_database);
+    m_keyboard_config_path = qstring_from_ak_string(LexicalPath::join(state.config_directory, "keyboard.json"sv).string());
+    reload_keyboard_bindings();
     m_bookmark_store = make<BookmarkStore>(BookmarkStore::create(LexicalPath::join(state.config_directory, "Bookmarks.json"sv).string(), *m_favicon_store));
 
     m_browser_options.disable_sandbox = state.sandbox_is_disabled ? WebView::DisableSandbox::Yes : WebView::DisableSandbox::No;
@@ -800,6 +804,8 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
 
     m_browser_options.urls = move(state.urls);
     m_browser_options.raw_urls = move(state.raw_urls);
+    m_browser_options.vim_navigation = state.vim_navigation;
+    m_browser_options.recover_blank = state.recover_blank;
     m_browser_options.new_window = state.new_window;
     m_browser_options.devtools_port = state.devtools_port;
     if (state.devtools_enabled)
@@ -1141,6 +1147,14 @@ void Application::show_process_manager()
 
 void Application::initialize_platform_actions(PageOptions const& options)
 {
+    if (browser_options().vim_navigation) {
+        auto error = Theme::load_keyboard_theme(m_keyboard_config_path);
+        auto page_error = KeyboardPageStyle::load(m_keyboard_config_path);
+        if (error.isEmpty())
+            error = page_error;
+        if (!error.isEmpty() && m_keyboard_config_error.isEmpty())
+            m_keyboard_config_error = error;
+    }
     if (auto* hub = HubConnection::the_if_connected())
         hub->set_settings_from_hub(m_settings->serialize_json());
     m_settings->on_persist = [](JsonValue const& settings) {
@@ -1208,7 +1222,7 @@ void Application::will_create_event_loop(Main::Arguments& arguments)
     m_application = make<LadybirdQApplication>(arguments);
     // NB: Qt names the application after its executable by default, but accessibility tools and window managers know
     //     it by this name.
-    QCoreApplication::setApplicationName(QStringLiteral("Ladybird"));
+    QCoreApplication::setApplicationName(QStringLiteral("qutelady"));
     auto qt_version = WebView::version_number_from(StringView { qVersion(), strlen(qVersion()) });
     auto ui_toolkit = qt_version.is_empty() ? "Qt"_string : MUST(String::formatted("Qt {}", qt_version));
     WebView::set_ui_toolkit_for_reports(move(ui_toolkit), ak_string_from_qstring(QGuiApplication::platformName()));
@@ -1217,7 +1231,7 @@ void Application::will_create_event_loop(Main::Arguments& arguments)
     new PNGMimeConverter;
 #endif
 #if defined(AK_OS_LINUX)
-    QGuiApplication::setDesktopFileName(QStringLiteral("org.ladybird.Ladybird"));
+    QGuiApplication::setDesktopFileName(QStringLiteral("local.qutelady"));
     Ladybird::clip_translucent_windows_that_cannot_blend();
 #endif
 #if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
@@ -1361,8 +1375,8 @@ BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, Win
     // NB: The Hub hears of the window once, as it shows, with its tabs and its frame as arrange() left them.
     auto batch = window->batch_reports_to_hub();
 
-    auto should_focus_location_editor = initial_urls.size() == 1 && initial_urls.first() == Application::settings().new_tab_page_url();
-    if (should_focus_location_editor) {
+    auto opens_new_tab_page = initial_urls.size() == 1 && initial_urls.first() == Application::settings().new_tab_page_url();
+    if (opens_new_tab_page) {
         if (auto* tab = window->current_tab())
             tab->set_url_is_hidden(true);
     }
@@ -1381,7 +1395,7 @@ BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, Win
     if (arrange)
         arrange(*window);
 
-    if (should_focus_location_editor && show_window == ShowWindow::Yes) {
+    if (opens_new_tab_page && show_window == ShowWindow::Yes && !browser_options().vim_navigation) {
         QTimer::singleShot(0, window, [window] {
             if (auto* tab = window->current_tab())
                 tab->focus_location_editor();
@@ -1438,8 +1452,40 @@ SessionLaunchPolicy Application::launch_restore_policy() const
     return SessionLaunchPolicy::PinnedOnly;
 }
 
+void Application::schedule_url_backup()
+{
+    if (m_url_backup_timer && !m_quit_in_progress && !m_url_backup_timer->isActive())
+        m_url_backup_timer->start();
+}
+
+void Application::write_url_backup()
+{
+    if (!m_keyboard_recovery)
+        return;
+    QList<QUrl> urls;
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        auto* window = as_if<BrowserWindow>(widget);
+        if (!window || !window->isVisible() || window->is_private() == WebView::IsPrivate::Yes)
+            continue;
+        urls.append(window->keyboard_session_urls());
+    }
+    auto error = m_keyboard_recovery->save(urls);
+    if (!error.isEmpty())
+        warnln("{}", ak_string_from_qstring(error));
+}
+
 void Application::create_session_store(ByteString const& data_directory, bool persists_sessions)
 {
+    if (persists_sessions) {
+        m_keyboard_recovery = std::make_unique<KeyboardRecovery>(qstring_from_ak_string(data_directory));
+        m_url_backup_timer = new QTimer(m_application.ptr());
+        m_url_backup_timer->setSingleShot(true);
+        m_url_backup_timer->setInterval(350);
+        QObject::connect(m_url_backup_timer, &QTimer::timeout, m_application.ptr(), [this] {
+            if (!m_quit_in_progress)
+                write_url_backup();
+        });
+    }
     auto session_store = [&]() -> ErrorOr<NonnullOwnPtr<SessionStore>> {
         if (!persists_sessions)
             return SessionStore::create();
@@ -1647,7 +1693,7 @@ BrowserWindow* Application::restore_previous_session(WindowConfiguration const& 
     return frontmost_window;
 }
 
-// After Ladybird quit unexpectedly, a card over the top of the page offers to restore the tabs that were open.
+// After qutelady quit unexpectedly, a card over the top of the page offers to restore the tabs that were open.
 void Application::offer_to_restore_unexpectedly_closed_tabs()
 {
     auto& store = session_store(WebView::IsPrivate::No);
@@ -1698,7 +1744,7 @@ void Application::offer_to_restore_unexpectedly_closed_tabs()
     Vector<PageCard::Button> buttons;
     buttons.append({ "Not now", PageCard::ButtonRole::Secondary, {} });
     buttons.append({ "Restore tabs", PageCard::ButtonRole::Primary, AK::move(restore_tabs) });
-    window.show_page_card(BrowserWindow::PageCardSlot::RestoreSession, BROWSER_NAME " quit unexpectedly", question, AK::move(buttons));
+    window.show_page_card(BrowserWindow::PageCardSlot::RestoreSession, "qutelady quit unexpectedly", question, AK::move(buttons));
 }
 
 void Application::open_startup_tabs(BrowserWindow& window, Vector<URL::URL> const& urls)
@@ -1708,6 +1754,8 @@ void Application::open_startup_tabs(BrowserWindow& window, Vector<URL::URL> cons
         auto& tab = window.new_tab_from_url(urls[i], i == 0 ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::end());
         if (urls.size() == 1 && urls[i] == new_tab_page_url) {
             tab.set_url_is_hidden(true);
+            if (browser_options().vim_navigation)
+                continue;
             QTimer::singleShot(0, &window, [tab = QPointer<Tab>(&tab)] {
                 if (tab)
                     tab->focus_location_editor();
@@ -1888,9 +1936,9 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
 
     auto unit = closed_unit.value().release_value();
 
-    auto* window = target_window;
+    auto* window = reopen_closed_window == ReopenClosedWindow::AlwaysNewWindow ? nullptr : target_window;
     bool restoring_to_source_window = false;
-    if (!unit.was_window && unit.source_window_id.has_value()) {
+    if (window && !unit.was_window && unit.source_window_id.has_value()) {
         for (auto* widget : QApplication::topLevelWidgets()) {
             auto* candidate = as_if<BrowserWindow>(widget);
             if (!candidate || candidate->is_private() != is_private || candidate->session_window_id() != unit.source_window_id)
@@ -1996,6 +2044,7 @@ void Application::quit()
     if (m_private_session_restart_in_progress)
         cancel_private_session_restart();
 
+    write_url_backup();
     m_quit_in_progress = true;
     m_windows_awaiting_quit_preflight.clear();
 
@@ -2097,7 +2146,7 @@ bool Application::confirm_stop_active_downloads(QWidget* parent)
 
     if (downloader.has_unresumable_downloads()) {
         QPointer<QMessageBox> dialog = new QMessageBox(parent ? parent : active_window_if_any());
-        dialog->setWindowTitle(BROWSER_NAME);
+        dialog->setWindowTitle("qutelady");
         dialog->setIcon(QMessageBox::Warning);
         dialog->setText("Downloads are still in progress.");
         dialog->setInformativeText("Quitting will cancel downloads that cannot be resumed.");
@@ -2680,7 +2729,7 @@ static QMessageBox* create_message_box(QMessageBox::Icon icon, StringView text, 
 {
     auto* dialog = new QMessageBox(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setWindowTitle(BROWSER_NAME);
+    dialog->setWindowTitle("qutelady");
     dialog->setIcon(icon);
     dialog->setTextFormat(Qt::PlainText);
     dialog->setText(qstring_from_ak_string(text));

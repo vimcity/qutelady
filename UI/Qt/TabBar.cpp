@@ -32,6 +32,7 @@
 #    include <UI/Qt/MacWindow.h>
 #endif
 #include <UI/Qt/HiddenPageSizing.h>
+#include <UI/Qt/KeyboardTheme.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/Motion.h>
 #include <UI/Qt/Popover.h>
@@ -92,11 +93,10 @@
 namespace Ladybird {
 
 static constexpr auto LADYBIRD_TAB_MIME_TYPE = "application/x-ladybird-tab";
-static constexpr int HORIZONTAL_TAB_STRIP_HEIGHT = 35;
+static constexpr int HORIZONTAL_TAB_STRIP_HEIGHT = 29;
 // Horizontal tabs reach the bottom of the strip, where the selected tab joins the toolbar below it. What belongs to the
-// tabs, such as their contents and the new tab button, is centered on the middle of the selected tab, 20 px down the
-// strip. What belongs to the window, such as the window controls and the Ladybird button, is centered on the traffic
-// lights' line, 18 px down the strip.
+// tabs, such as their contents and the new tab button, is centered on the selected tab. What belongs to the window,
+// such as the window controls and the Ladybird button, is centered on the traffic lights' line, 18 px down the strip.
 static constexpr int HORIZONTAL_TAB_HEIGHT = HORIZONTAL_TAB_STRIP_HEIGHT;
 static constexpr int HORIZONTAL_TAB_TOP_INSET = 1;
 // NB: This is where the 12 px traffic lights are centered, at their inset from the window's top.
@@ -124,6 +124,11 @@ static constexpr int HORIZONTAL_TAB_MAX_WIDTH = 232;
 static constexpr int HORIZONTAL_TAB_MIN_WIDTH_SMALL = HORIZONTAL_TAB_FAVICON_ONLY_WIDTH;
 static constexpr int HORIZONTAL_TAB_MIN_WIDTH_MEDIUM = 112;
 static constexpr int HORIZONTAL_TAB_MIN_WIDTH_LARGE = HORIZONTAL_TAB_MAX_WIDTH;
+static int horizontal_tab_max_width()
+{
+    auto const& theme = Theme::keyboard_theme();
+    return theme.active() ? theme.tab_width : 180;
+}
 // A pinned tab's tile shows only its favicon. In the sidebar, the tiles sit in a grid of this many columns.
 static constexpr int PINNED_TAB_COLUMNS = 4;
 static constexpr int HORIZONTAL_PINNED_TAB_WIDTH = 44;
@@ -205,7 +210,7 @@ static constexpr int HORIZONTAL_TAB_CONTENT_GAP = 8;
 static constexpr int HORIZONTAL_NEW_TAB_BUTTON_SIZE = 28;
 static constexpr int HORIZONTAL_NEW_TAB_BUTTON_FILL_SIZE = 26;
 // NB: The new tab button takes clicks from around its fill as well.
-static constexpr int HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE = 32;
+static constexpr int HORIZONTAL_NEW_TAB_BUTTON_HIT_SIZE = 26;
 static constexpr int HORIZONTAL_NEW_TAB_BUTTON_ICON_SIZE = 14;
 static constexpr qreal HORIZONTAL_NEW_TAB_BUTTON_RADIUS = 6;
 // The strip always keeps this much free after the new tab button, before the window controls or the window's edge, so
@@ -1206,7 +1211,7 @@ int TabBar::horizontal_tab_share() const
     }
 
     auto share = sharing_count > 0 ? remaining_width / sharing_count : 0;
-    return clamp(share, configured_min_width, HORIZONTAL_TAB_MAX_WIDTH);
+    return clamp(share, min(configured_min_width, horizontal_tab_max_width()), horizontal_tab_max_width());
 }
 
 int TabBar::horizontal_tab_min_width_from_preset(int available_width) const
@@ -1319,7 +1324,13 @@ void TabBar::paintEvent(QPaintEvent*)
     // bar on every step without changing any title.
     // NB: QFont equality ignores the DPI, so the titles are also shaped again when the tab bar moves to a screen of
     //     another DPI.
+    auto const& theme = Theme::keyboard_theme();
+    auto themed = theme.active() && !Theme::is_private(Theme::chrome_palette(*this));
     auto title_font = ChromeStyle::chrome_title_font();
+    if (themed) {
+        title_font = QFont(theme.family);
+        title_font.setPixelSize(theme.tabs_size);
+    }
     if (m_tab_title_texts_font != title_font || m_tab_title_texts_dpi != logicalDpiY()) {
         m_tab_title_texts.clear();
         m_tab_title_texts_font = title_font;
@@ -1331,7 +1342,7 @@ void TabBar::paintEvent(QPaintEvent*)
 
     // In an inactive window, the tabs' titles drop to the muted color.
     auto const& chrome = Theme::chrome(*this);
-    auto tab_text_color = ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Inactive ? chrome.muted : chrome.text;
+    auto native_text_color = ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Inactive ? chrome.muted : chrome.text;
 
     if (auto rect = closing_tab_rect(); !rect.isEmpty()) {
         painter.save();
@@ -1363,7 +1374,14 @@ void TabBar::paintEvent(QPaintEvent*)
                 return;
             painter.setBrush(horizontal_tab_hover_surface(Theme::chrome_palette(*this), hover_progress));
             painter.setPen(Qt::NoPen);
-            painter.drawPath(horizontal_hovered_tab_path(body_rect));
+            if (themed && theme.radius) {
+                auto fill = theme.color("tabs.hover.bg");
+                fill.setAlphaF(hover_progress);
+                painter.setBrush(fill);
+                painter.drawRoundedRect(body_rect.adjusted(2, 2, -2, -3), theme.radius, theme.radius);
+            } else {
+                painter.drawPath(horizontal_hovered_tab_path(body_rect));
+            }
         };
         paint_hover_shape(m_hover_animation_tab_index);
         if (m_hovered_tab_index != m_hover_animation_tab_index)
@@ -1396,6 +1414,7 @@ void TabBar::paintEvent(QPaintEvent*)
             continue;
 
         bool is_selected = index == currentIndex();
+        auto tab_text_color = themed ? theme.color(is_selected ? "tabs.selected.fg" : "tabs.fg") : native_text_color;
         auto selection = selection_of(index);
         auto hover_progress = hover_progress_of(index);
         bool is_hovered = hover_progress > 0.0;
@@ -1456,15 +1475,41 @@ void TabBar::paintEvent(QPaintEvent*)
             painter.setPen(Qt::NoPen);
             painter.drawPath(tab_path);
         }
+        if (themed && index < pinned_count && !is_selected && !is_hovered) {
+            painter.save();
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(theme.color("tabs.pinned.bg"));
+            painter.drawRoundedRect(shape_rect, 5, 5);
+            painter.restore();
+        }
         if (selection > 0.0) {
             painter.save();
             painter.setOpacity(selection);
             if (is_vertical) {
-                paint_selected_vertical_tab(painter, Theme::chrome_palette(*this), shape_rect, vertical_tab_radius);
+                if (themed) {
+                    painter.setPen(Qt::NoPen);
+                    painter.setBrush(theme.color("tabs.selected.bg"));
+                    painter.drawRoundedRect(shape_rect, vertical_tab_radius, vertical_tab_radius);
+                } else {
+                    paint_selected_vertical_tab(painter, Theme::chrome_palette(*this), shape_rect, vertical_tab_radius);
+                }
             } else {
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(ChromeStyle::chrome_active_tab_surface(Theme::chrome_palette(*this)));
-                painter.drawPath(tab_path);
+                if (themed && theme.radius) {
+                    auto card = horizontal_body_rect.adjusted(2, 2, -2, -3);
+                    auto surface = theme.color("tabs.selected.bg");
+                    QLinearGradient finish(card.topLeft(), card.bottomLeft());
+                    finish.setColorAt(0, surface.lighter(112));
+                    finish.setColorAt(1, surface);
+                    painter.setBrush(QColor(0, 0, 0, 40));
+                    painter.drawRoundedRect(card.translated(0, 1), theme.radius, theme.radius);
+                    painter.setPen(QColor(255, 255, 255, 38));
+                    painter.setBrush(finish);
+                    painter.drawRoundedRect(card, theme.radius, theme.radius);
+                } else {
+                    painter.setBrush(themed ? theme.color("tabs.selected.bg") : ChromeStyle::chrome_active_tab_surface(Theme::chrome_palette(*this)));
+                    painter.drawPath(tab_path);
+                }
             }
             painter.restore();
         }
@@ -1608,17 +1653,20 @@ void TabBar::paintEvent(QPaintEvent*)
 
         auto title = tabText(index);
         auto paint_title = [&] {
-            painter.setFont(title_font);
-
-            auto title_text = m_tab_title_texts.value(title);
+            auto font = title_font;
+            if (themed && is_selected)
+                font.setBold(true);
+            painter.setFont(font);
+            auto cache_key = (font.bold() ? "B" : "R") + title;
+            auto title_text = m_tab_title_texts.value(cache_key);
             if (title_text.text().isEmpty() && !title.isEmpty()) {
                 auto single_line_title = title;
                 single_line_title.replace(QLatin1Char('\n'), QLatin1Char(' '));
                 title_text.setText(single_line_title);
                 title_text.setTextFormat(Qt::PlainText);
-                title_text.prepare(QTransform(), title_font);
+                title_text.prepare(QTransform(), font);
             }
-            title_texts.insert(title, title_text);
+            title_texts.insert(cache_key, title_text);
 
             // NB: A static text's height includes the font's leading, but a title is centered on its ascent and descent.
             auto title_size = title_text.size();
@@ -1654,7 +1702,7 @@ void TabBar::paintEvent(QPaintEvent*)
                 fade_image.fill(Qt::transparent);
                 {
                     QPainter fade_painter(&fade_image);
-                    fade_painter.setFont(title_font);
+                    fade_painter.setFont(font);
                     fade_painter.setPen(tab_text_color);
                     fade_painter.drawStaticText(title_position - QPointF(fade_rect.topLeft()), title_text);
 
@@ -2005,7 +2053,7 @@ QRect TabBar::incoming_drop_layout_rect(int position, int slot) const
     auto first_tab_rect = visual_tab_rect(0);
     auto strip_width = visual_tab_rect(count() - 1).right() + 1 - first_tab_rect.left() - (2 * HORIZONTAL_TAB_END_ROOM);
     auto available_width = (m_available_width > 0 ? m_available_width : width()) - (2 * HORIZONTAL_TAB_END_ROOM);
-    auto widest_strip_width = pinned_width + (unpinned_count * m_locked_tab_width.value_or(HORIZONTAL_TAB_MAX_WIDTH));
+    auto widest_strip_width = pinned_width + (unpinned_count * m_locked_tab_width.value_or(horizontal_tab_max_width()));
     strip_width = max(strip_width, min(widest_strip_width, available_width));
     auto width_for_unpinned_tabs = strip_width - pinned_width;
     auto configured_min_width = static_cast<qreal>(horizontal_tab_min_width_from_preset(available_width));
@@ -3243,11 +3291,15 @@ void TabBar::update_tab_button_geometry()
                     close_button_position.setX(horizontal_tab_close_button_x_in_favicon_place(content_rect, *close_button));
                 if (close_button->pos() != close_button_position)
                     close_button->move(close_button_position);
-                auto show_close_button = !is_dragged && !is_growing && (has_room || replaces_favicon) && is_in_view(close_button);
+                auto show_close_button = !m_tab_widget->minimal_chrome() && !is_dragged && !is_growing && (has_room || replaces_favicon) && is_in_view(close_button);
                 // NB: A close button that stood in the favicon's place hides at once as its tab is deselected, rather
                 //     than fading out over the favicon.
                 if (!show_close_button && !has_room && close_button->isVisible())
                     close_button->hide();
+                if (close_button->property("keyboardSelected").toBool() != is_selected) {
+                    close_button->setProperty("keyboardSelected", is_selected);
+                    close_button->update();
+                }
                 close_button->set_tab_emphasized(is_selected || index == m_hovered_tab_index);
                 // NB: A close button that takes the favicon's place shows at once, rather than fading in where the
                 //     favicon has already gone.
@@ -3471,6 +3523,10 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     , m_show_sidebar_button(Application::settings().appearance().show_sidebar_button)
     , m_show_home_button(Application::settings().appearance().show_home_button)
 {
+    m_minimal_chrome = Application::browser_options().vim_navigation;
+    auto tabs_show = Application::the().keyboard_bindings().tabs_show();
+    if (Application::browser_options().vim_navigation)
+        m_keyboard_tabs = tabs_show == "multiple" ? KeyboardTabs::Multiple : tabs_show == "never" ? KeyboardTabs::Never : KeyboardTabs::Always;
     // NB: The window is marked as private before any chrome inside it is made.
     if (is_private == WebView::IsPrivate::Yes)
         Theme::mark_private_window(*window());
@@ -3710,7 +3766,12 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
 
         // Showing a tab shows its waiting permission prompt, which is placed below the tab's location field, so the
         // field moves into the toolbar first.
-        m_toolbar->bind(as_if<Tab>(m_stacked_widget->widget(index)));
+        auto* next = as_if<Tab>(m_stacked_widget->widget(index));
+        // Build a restored tab's page before QStackedWidget transfers keyboard focus.
+        // Otherwise the empty Tab shell takes the first switch and has no key handler.
+        if (next && Application::browser_options().vim_navigation && !next->is_loaded())
+            next->ensure_loaded();
+        m_toolbar->bind(next);
 
         if (index >= 0 && index < m_stacked_widget->count())
             m_stacked_widget->setCurrentIndex(index);
@@ -3814,6 +3875,8 @@ void TabWidget::insert_tab(int index, Tab* widget, QString const& label)
 
     m_stacked_widget->insertWidget(index, widget);
     m_tab_bar->insertTab(index, label);
+    if (m_keyboard_tabs == KeyboardTabs::Multiple && count() <= 2)
+        update_tab_chrome_visibility();
     if (!m_tab_updates_deferred)
         place_toolbar_over_page_column();
 
@@ -3871,6 +3934,8 @@ Tab* TabWidget::take_tab(int index)
     m_tab_bar->set_tab_close_button(index, nullptr);
     m_tab_bar->set_tab_audio_button(index, nullptr);
     m_tab_bar->removeTab(index);
+    if (m_keyboard_tabs == KeyboardTabs::Multiple && count() <= 1)
+        update_tab_chrome_visibility();
 
     if (m_tab_bar->count() > 0 && m_tab_bar->currentIndex() >= 0)
         m_stacked_widget->setCurrentIndex(m_tab_bar->currentIndex());
@@ -3926,6 +3991,28 @@ void TabWidget::set_new_tab_action(QAction* action)
 
     m_new_tab_button->setToolTip(qformatted("New Tab  {}", action->shortcut().toString(QKeySequence::NativeText)));
     connect(m_new_tab_button, &QToolButton::clicked, action, &QAction::trigger);
+}
+
+void TabWidget::set_keyboard_tabs(QString const& mode)
+{
+    m_keyboard_tabs = mode == "multiple" ? KeyboardTabs::Multiple : mode == "never" ? KeyboardTabs::Never : KeyboardTabs::Always;
+    update_tab_chrome_visibility();
+    update_tab_layout();
+}
+
+void TabWidget::toggle_keyboard_chrome()
+{
+    if (m_vertical_tabs_enabled)
+        return;
+    m_minimal_chrome = !m_minimal_chrome;
+    rebuild_layout();
+}
+
+void TabWidget::cycle_keyboard_tabs()
+{
+    m_keyboard_tabs = m_keyboard_tabs == KeyboardTabs::Never ? KeyboardTabs::Multiple : KeyboardTabs::Never;
+    update_tab_chrome_visibility();
+    update_tab_layout();
 }
 
 void TabWidget::set_tab_bar_visible(bool visible)
@@ -4990,7 +5077,7 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
     auto trailing_margin = HORIZONTAL_TAB_STRIP_TRAILING_MARGIN;
     if (!use_native_macos_window_controls() && window_controls_on_left() && m_window_controls_visible)
         swap(leading_margin, trailing_margin);
-    m_tab_bar_row_layout->setContentsMargins(leading_margin, 0, trailing_margin, 0);
+    m_tab_bar_row_layout->setContentsMargins(minimal_chrome() ? 0 : leading_margin, 0, trailing_margin, 0);
 
     set_dynamic_property_if_needed(*m_new_tab_button, VERTICAL_TABS_EXPANDED_PROPERTY, false);
     set_dynamic_property_if_needed(*m_new_tab_button, VERTICAL_TABS_BUTTON_PROPERTY, true);
@@ -5002,7 +5089,7 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
     // NB: The new tab button is placed by place_horizontal_new_tab_button(), as its gap is measured from the last tab
     //     rather than from that tab's room for its foot. The row leaves room for it after the tab bar.
     m_new_tab_button->setParent(m_tab_bar_row);
-    m_new_tab_button->show();
+    m_new_tab_button->setVisible(!minimal_chrome());
     auto new_tab_button_room = HORIZONTAL_NEW_TAB_BUTTON_GAP - HORIZONTAL_TAB_END_ROOM + HORIZONTAL_NEW_TAB_BUTTON_SIZE + horizontal_tab_strip_drag_space();
     // The Ladybird button comes first after the traffic lights, and first on the strip where the window controls are
     // on the other side. The all-tabs button follows it.
@@ -5010,16 +5097,17 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
     m_ladybird_buttons->setParent(m_tab_bar_row);
     // NB: The buttons sit at the bottom of the tab row, and the Ladybird button's tile is centered in the strip.
     m_ladybird_button->set_tile_vertical_offset(HORIZONTAL_WINDOW_ITEM_CENTER - HORIZONTAL_TAB_TOP_INSET - (m_ladybird_button->sizeHint().height() / 2));
-    m_ladybird_buttons->show();
+    m_ladybird_buttons->setVisible(!minimal_chrome());
     auto add_ladybird_buttons = [&] {
         m_tab_bar_row_layout->addWidget(m_ladybird_buttons, 0, Qt::AlignBottom);
         m_tab_bar_row_layout->addSpacing(LADYBIRD_BUTTONS_TRAILING_GAP - HORIZONTAL_TAB_END_ROOM);
     };
     if (window_controls_on_left())
         m_tab_bar_row_layout->addWidget(m_window_controls, 0, use_native_macos_window_controls() ? Qt::AlignVCenter : Qt::AlignBottom);
-    add_ladybird_buttons();
+    if (!minimal_chrome())
+        add_ladybird_buttons();
     m_tab_bar_row_layout->addWidget(m_tab_bar, 0, Qt::AlignBottom);
-    m_tab_bar_row_layout->addSpacing(new_tab_button_room);
+    m_tab_bar_row_layout->addSpacing(minimal_chrome() ? horizontal_tab_strip_drag_space() : new_tab_button_room);
     m_tab_bar_row_layout->addStretch(1);
     if (!window_controls_on_left())
         m_tab_bar_row_layout->addWidget(m_window_controls, 0, Qt::AlignBottom);
@@ -5847,6 +5935,8 @@ void TabWidget::update_tab_layout()
     if (!m_window_controls->isHidden())
         controls_width += m_window_controls->sizeHint().expandedTo(m_window_controls->minimumSize()).width();
 
+    if (minimal_chrome())
+        controls_width = margins.left() + margins.right() + horizontal_tab_strip_drag_space();
     auto available_for_tabs = width() - controls_width;
     auto pinned_count = m_tab_bar->pinned_tab_count();
 
@@ -5856,7 +5946,7 @@ void TabWidget::update_tab_layout()
 
     m_tab_bar->set_available_width(available_for_tabs);
 
-    auto tabs_width = m_tab_bar->horizontal_pinned_tabs_width() + ((m_tab_bar->count() - pinned_count) * HORIZONTAL_TAB_MAX_WIDTH) + (2 * HORIZONTAL_TAB_END_ROOM);
+    auto tabs_width = m_tab_bar->horizontal_pinned_tabs_width() + ((m_tab_bar->count() - pinned_count) * horizontal_tab_max_width()) + (2 * HORIZONTAL_TAB_END_ROOM);
     auto tab_bar_width = min(available_for_tabs, tabs_width + max(0, m_tab_bar->horizontal_tabs_end_offset()));
     m_tab_bar->setFixedWidth(max(0, tab_bar_width));
     place_horizontal_new_tab_button();
@@ -5894,15 +5984,22 @@ void TabWidget::update_tab_chrome_visibility()
 {
     auto tab_layout = m_tab_bar->tab_layout();
     auto is_horizontal = tab_layout == TabLayout::Horizontal;
-    auto show_top_row = m_tab_bar_visible && is_horizontal;
+    bool show_tabs = m_keyboard_tabs == KeyboardTabs::Always || (m_keyboard_tabs == KeyboardTabs::Multiple && count() > 1);
+    // In a vertical layout the sidebar can also contain the address field and bookmarks.
+    m_tab_bar->setVisible(show_tabs);
+    auto show_top_row = m_tab_bar_visible && is_horizontal && (show_tabs || !minimal_chrome());
     m_tab_bar_row->setVisible(show_top_row);
-    m_toolbar->setVisible(m_tab_bar_visible);
-    m_toolbar_placeholder->setVisible(m_tab_bar_visible && m_toolbar_follows_page_column);
+    m_toolbar->setVisible(m_tab_bar_visible && !minimal_chrome());
+    m_toolbar_placeholder->setVisible(m_tab_bar_visible && !minimal_chrome() && m_toolbar_follows_page_column);
+#if defined(AK_OS_MACOS)
+    if (window()->isVisible() && Application::browser_options().vim_navigation)
+        set_appkit_window_controls_hidden(*window(), minimal_chrome());
+#endif
     m_vertical_tab_bar_column->setVisible(m_tab_bar_visible && !is_horizontal);
     place_sidebar_toggle_in_corner();
     update_vertical_tabs_content_separator();
 
-    auto show_window_controls = m_window_controls_visible
+    auto show_window_controls = m_window_controls_visible && !minimal_chrome()
         && m_tab_bar_visible
         && (is_horizontal || (!use_native_macos_window_controls() && (vertical_tabs_hold_window_controls() || toolbar_is_in_sidebar())));
     if (m_window_controls_reveal) {
@@ -6228,6 +6325,12 @@ void TabBarButton::paintEvent(QPaintEvent*)
     //     surface it sits on.
     auto is_hovered = isDown() || (underMouse() && rect().contains(mapFromGlobal(QCursor::pos())));
     auto is_quiet = m_placement != Placement::RailBadge && m_role == Role::Close && !m_tab_emphasized && !is_hovered && isEnabled() && !Theme::has_increased_contrast();
+    auto const& theme = Theme::keyboard_theme();
+    if (!is_hovered && m_role == Role::Close && m_placement == Placement::Tab && theme.active() && property("keyboardSelected").toBool() && !Theme::is_private(Theme::chrome_palette(*this)) && !icon_pixmap.isNull()) {
+        QPainter tint(&icon_pixmap);
+        tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        tint.fillRect(icon_pixmap.rect(), theme.color("tabs.selected.fg"));
+    }
     auto quiet_opacity = Theme::is_dark(*this) ? QUIET_TAB_CLOSE_BUTTON_OPACITY_DARK : QUIET_TAB_CLOSE_BUTTON_OPACITY_LIGHT;
 
     QStylePainter painter(this);

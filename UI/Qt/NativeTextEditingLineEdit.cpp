@@ -37,6 +37,14 @@ void NativeTextEditingLineEdit::keyPressEvent(QKeyEvent* event)
 bool NativeTextEditingLineEdit::handle_native_text_editing_key(QKeyEvent& event)
 {
 #ifdef AK_OS_MACOS
+    if (event.key() == Qt::Key_Backspace && event.modifiers() == Qt::ControlModifier && !isReadOnly()) {
+        if (!hasSelectedText())
+            home(true);
+        if (hasSelectedText())
+            del();
+        event.accept();
+        return true;
+    }
     auto binding = m_native_text_editing_bindings.commands_for_key_event(event);
     if (!binding.binding_resolved)
         return false;

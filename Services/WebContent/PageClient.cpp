@@ -47,6 +47,7 @@
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
+#include <LibWeb/HTML/PreparedNavigationDescriptor.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
@@ -2938,7 +2939,7 @@ Optional<Web::HTML::ConsoleInputCompletion> PageClient::complete_js_console_inpu
     return Web::HTML::complete_console_input(document->relevant_settings_object(), input);
 }
 
-void PageClient::run_javascript(StringView js_source)
+void PageClient::run_javascript(StringView js_source, Optional<u64> vim_hint_request)
 {
     auto active_document = page().local_traversable()->active_document();
 
@@ -2960,10 +2961,18 @@ void PageClient::run_javascript(StringView js_source)
     auto script = Web::HTML::ClassicScript::create("(client connection run_javascript)", script_source, settings, move(base_url));
 
     // Let evaluationStatus be the result of running the classic script script.
-    auto completed_normally = script->run();
-
-    if (!completed_normally)
+    if (vim_hint_request.has_value()) {
+        Optional<Web::HTML::PreparedNavigationDescriptor> navigation;
+        if (auto href = script->run_for_string_result(); href.has_value()) {
+            if (auto url = active_document->encoding_parse_url(href->utf16_view()); url.has_value())
+                navigation = Web::HTML::prepare_navigation_from_document(*active_document, url.release_value(), Web::ReferrerPolicy::ReferrerPolicy::NoReferrer);
+        }
+        // A field selection focuses an editor without producing a navigation.
+        client().update_input_method_state(m_id);
+        client().async_did_select_vim_link_hint(m_id, *vim_hint_request, move(navigation));
+    } else if (!script->run()) {
         dbgln("Exception :(");
+    }
 }
 
 void PageClient::did_output_js_console_message(WebView::ConsoleOutput const& console_output)

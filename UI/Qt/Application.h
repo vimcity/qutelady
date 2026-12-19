@@ -6,6 +6,10 @@
 
 #pragma once
 
+#include <UI/Qt/KeyboardBindings.h>
+#include <UI/Qt/KeyboardRecovery.h>
+#include <memory>
+
 #include <AK/ByteString.h>
 #include <AK/Function.h>
 #include <AK/Optional.h>
@@ -88,6 +92,14 @@ public:
     static ErrorOr<ByteString> hub_executable_path();
     static WebView::BrowserOptions const& browser_options() { return s_the->m_browser_options; }
 
+    void schedule_url_backup();
+    void write_url_backup();
+    KeyboardRecovery* keyboard_recovery() { return m_keyboard_recovery.get(); }
+    KeyboardBindings& keyboard_bindings() { return m_keyboard_bindings; }
+    QString reload_keyboard_bindings() { return m_keyboard_config_error = m_keyboard_bindings.load(m_keyboard_config_path); }
+    QString const& keyboard_config_path() const { return m_keyboard_config_path; }
+    QString const& keyboard_config_error() const { return m_keyboard_config_error; }
+
     Optional<u16> devtools_port() const { return m_devtools_port; }
     URL::URL new_bug_report_url() const;
     bool shows_cpu_painting_bar() const { return !m_gpu_painting_enabled && !m_cpu_painting_bar_dismissed; }
@@ -150,6 +162,7 @@ public:
     enum class ReopenClosedWindow {
         InNewWindow,
         InTargetWindow,
+        AlwaysNewWindow,
     };
     // Reopens the given closed tab or window, or else the one closed most recently, and gives the tab that it activated.
     Tab* reopen_recently_closed_tab(BrowserWindow* target_window, Optional<SessionWindowId> = {}, ReopenClosedWindow = ReopenClosedWindow::InNewWindow);
@@ -390,6 +403,11 @@ private:
 
     String m_command_line;
     Optional<u16> m_devtools_port;
+    std::unique_ptr<KeyboardRecovery> m_keyboard_recovery;
+    QTimer* m_url_backup_timer { nullptr };
+    KeyboardBindings m_keyboard_bindings;
+    QString m_keyboard_config_path;
+    QString m_keyboard_config_error;
     bool m_gpu_painting_enabled { true };
     bool m_cpu_painting_bar_dismissed { false };
 

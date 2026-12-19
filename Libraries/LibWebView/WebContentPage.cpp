@@ -1245,6 +1245,52 @@ void WebContentPage::did_click_link(Web::HTML::PreparedNavigationDescriptor navi
     }
 }
 
+void WebContentPage::select_vim_link_hint(String const& script, VimHintAction action, Function<void(URL::URL const&)> target)
+{
+    if (!has_traversable() || !displays_tab())
+        return;
+    auto request_id = m_next_vim_hint_request++;
+    m_pending_vim_hint_request = PendingVimHint { request_id, traversable().active_document().id(), action, move(target) };
+    async_run_javascript(script, request_id);
+}
+
+void WebContentPage::did_select_vim_link_hint(u64 request_id, Optional<Web::HTML::PreparedNavigationDescriptor> navigation)
+{
+    // Only accept one reply to a keyboard selection, from the tab's original document.
+    if (!m_pending_vim_hint_request.has_value() || m_pending_vim_hint_request->request_id != request_id)
+        return;
+    auto request = m_pending_vim_hint_request.release_value();
+    if (!has_traversable() || !displays_tab() || !navigation.has_value())
+        return;
+    auto const& document = traversable().active_document();
+    auto const& source = navigation->source_snapshot_params.fetch_client;
+    if (document.id() != request.document_id || !source.has_value() || source->id != document.relevant_global_object().relevant_settings_object().id())
+        return;
+
+    auto const scheme = navigation->url.scheme();
+    if (scheme != "https"sv && scheme != "http"sv && scheme != "file"sv)
+        return;
+    auto verified_navigation = navigation_from_page(client(), navigation.release_value());
+    if (!verified_navigation.has_value())
+        return;
+    switch (request.action) {
+    case VimHintAction::NewWindow:
+        view().open_navigation_in_new_window(verified_navigation.release_value(), view().is_private());
+        break;
+    case VimHintAction::LinkTarget:
+        if (request.target && (scheme != "file"sv || view().url().scheme() == "file"sv))
+            request.target(verified_navigation->url);
+        break;
+    case VimHintAction::CurrentTab:
+        view().load(verified_navigation.release_value());
+        break;
+    case VimHintAction::NewTab:
+    case VimHintAction::BackgroundTab:
+        view().open_navigation_in_new_tab(verified_navigation.release_value(), request.action == VimHintAction::NewTab ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No);
+        break;
+    }
+}
+
 void WebContentPage::did_middle_click_link(Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned)
 {
     auto verified_navigation = navigation_from_page(client(), move(navigation));

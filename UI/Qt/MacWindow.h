@@ -38,6 +38,7 @@ Optional<u64> appkit_display_id_for_window(QWidget&);
 Optional<float> appkit_window_screen_high_dynamic_range_headroom(QWidget&);
 Function<void()> observe_appkit_screen_parameters_changes(QTimer&);
 void hide_appkit_window_title(QWidget&);
+void set_appkit_window_controls_hidden(QWidget&, bool);
 void make_appkit_window_resizable(QWidget&);
 void keep_appkit_window_visible_while_inactive(QWidget&);
 // For windows that animate their own showing and hiding.

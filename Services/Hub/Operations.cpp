@@ -10,6 +10,9 @@
 #include <Hub/HubRustFFI.h>
 #include <Hub/HubServerEndpoint.h>
 #include <Hub/Proxies.h>
+#include <Hub/VimLinkHints.h>
+#include <LibCore/Timer.h>
+#include <LibWebCommon/WebView/Debugger.h>
 #include <LibCore/Environment.h>
 #include <LibCore/EventLoop.h>
 #include <LibHTTP/HeaderList.h>
@@ -174,6 +177,8 @@ void hub_initialize(void* reply)
     state.navigator_compatibility_mode = Application::the().navigator_compatibility_mode();
     state.scripting_enabled = Application::the().scripting_enabled();
     state.blocks_pop_ups = Application::the().blocks_pop_ups();
+    state.vim_navigation = options.vim_navigation;
+    state.recover_blank = options.recover_blank;
     state.devtools_enabled = Application::the().devtools_enabled();
     state.sandbox_is_disabled = options.disable_sandbox == WebView::DisableSandbox::Yes;
     state.gpu_painting_enabled = Application::the().compositor_gpu_painting_enabled();
@@ -538,18 +543,293 @@ void hub_view_request_close_preflight(View* view, u64 request_id)
     });
 }
 
-void hub_view_request_page_dumps(View* view, u64 request_id)
+static void send_keyboard_result(u64 view_id, u64 request_id, Optional<String> result)
+{
+    if (auto* ui = ConnectionFromUI::the())
+        ui->send<Messages::HubClient::ViewPageDumps>(view_id, request_id, move(result));
+}
+
+static String console_text(WebView::DebuggerValue const& value)
+{
+    using Type = WebView::DebuggerValueType;
+    switch (value.type) {
+    case Type::Undefined:
+        return "undefined"_string;
+    case Type::Null:
+        return "null"_string;
+    case Type::Uninitialized:
+        return "<uninitialized>"_string;
+    case Type::Boolean:
+        return value.boolean_value ? "true"_string : "false"_string;
+    case Type::Number:
+        return MUST(String::formatted("{}", value.number_value));
+    case Type::String:
+        return value.text.to_utf8();
+    case Type::BigInt:
+        return MUST(String::formatted("{}n", value.text.to_utf8()));
+    case Type::Object:
+        return MUST(String::formatted("{} {}", value.object_class, value.grip_fields.serialized()));
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void hub_view_keyboard_console(View* view, u64 request_id, Arguments::ViewKeyboardConsole& arguments)
 {
     auto view_id = view->view_id();
-    auto promise = WebView::WebCompatReport::request_page_dumps(*view);
-    promise->when_resolved([view_id, request_id](String& dumps) {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::ViewPageDumps>(view_id, request_id, dumps);
+    auto& source = arguments.source;
+    WebView::Application& app = Application::the();
+    if (!view || !Application::browser_options().vim_navigation || source.bytes().size() > 65536) {
+        send_keyboard_result(view_id, request_id, {});
+        return;
+    }
+    // The upstream Firefox client uses this same single-result slot.
+    if (app.devtools_enabled() || view->on_received_js_console_result) {
+        send_keyboard_result(view_id, request_id, "Console busy. Finish the previous request or disable remote DevTools."_string);
+        return;
+    }
+    auto timeout = Core::Timer::create_single_shot(AK::Duration::from_seconds(8), [view_id, request_id] {
+        if (auto current = WebView::ViewImplementation::find_view_by_id(view_id); current.has_value()) {
+            current->on_received_js_console_result = nullptr;
+            send_keyboard_result(view_id, request_id, {});
+        }
+    });
+    view->on_received_js_console_result = [view, view_id, request_id, timeout](WebView::DebuggerValue result) {
+        timeout->stop();
+        view->on_received_js_console_result = nullptr;
+        auto text = console_text(result);
+        if (text.bytes().size() > 65536)
+            text = MUST(String::formatted("{}…", String::from_utf8_with_replacement_character(text.bytes().slice(0, 65536))));
+        send_keyboard_result(view_id, request_id, text);
+    };
+    timeout->start();
+    view->js_console_input(source);
+}
+
+void hub_view_request_page_dumps(View* view, u64 request_id, u8 section)
+{
+    auto view_id = view->view_id();
+    using Info = WebView::PageInfoType;
+    // Never let an inspector request select arbitrary internal data (e.g. a GC graph).
+    Optional<Info> info;
+    switch (static_cast<Info>(section)) {
+    case Info::DOMTree:
+    case Info::StyleSheets:
+    case Info::LayoutTree:
+    case Info::StackingContextTree:
+    case Info::DisplayList:
+    case Info::AccessibilityTree:
+        info = static_cast<Info>(section);
+        break;
+    default:
+        if (section != 0) {
+            send_keyboard_result(view_id, request_id, {});
+            return;
+        }
+        break;
+    }
+    auto promise = info.has_value() ? view->request_internal_page_info(*info) : WebView::WebCompatReport::request_page_dumps(*view);
+    promise->when_resolved([view_id, request_id, section](String& dumps) {
+        constexpr size_t snapshot_limit = 1024 * 1024;
+        if (section && dumps.bytes().size() > snapshot_limit) {
+            auto clipped = String::from_utf8_with_replacement_character(dumps.bytes().slice(0, snapshot_limit));
+            send_keyboard_result(view_id, request_id, MUST(String::formatted("{}\n… snapshot truncated at 1 MiB", clipped)));
+            return;
+        }
+        send_keyboard_result(view_id, request_id, dumps);
     });
     promise->when_rejected([view_id, request_id](Error const&) {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::ViewPageDumps>(view_id, request_id, Optional<String> {});
+        send_keyboard_result(view_id, request_id, {});
     });
+}
+
+void hub_keyboard_devtools(u64 view_id, bool enable, bool launch)
+{
+    WebView::Application& app = Application::the();
+    if (!Application::browser_options().vim_navigation)
+        return;
+    if (launch) {
+        auto active = app.active_web_view();
+        if (!active.has_value() || active->view_id() != view_id)
+            return;
+    }
+    auto was_enabled = app.devtools_enabled();
+    if (enable != was_enabled) {
+        if (auto result = app.toggle_devtools_enabled(); result.is_error()) {
+            app.display_error_dialog(MUST(String::formatted("Unable to change DevTools state: {}", result.error())));
+            return;
+        }
+    }
+    if (enable && launch) {
+        if (auto result = app.launch_devtools_client(); result.is_error()) {
+            if (!was_enabled)
+                (void)app.toggle_devtools_enabled();
+            app.display_error_dialog(MUST(String::formatted("Unable to launch DevTools: {}", result.error())));
+        }
+    }
+}
+
+void hub_view_vim_link_hints(View* view, u8 command, u8 first, u8 second, u32 background, u32 foreground, u8 font_size)
+{
+    if (!view || !Application::browser_options().vim_navigation)
+        return;
+
+    auto is_label_letter = [](u8 letter) { return letter >= 'a' && letter <= 'z'; };
+    switch (command) {
+    case 'f':
+    case 'b':
+    case 'h':
+    case 'e':
+    case 'a':
+    case 'i':
+    case 'j':
+    case 'w':
+    case 'y':
+    case 'o':
+    case 'q':
+    case 'd':
+    case 'r':
+    case 'z':
+    case 't': {
+        bool browser_page = command == 'f' && view->url().scheme() == "about"sv;
+        auto script = MUST(String::formatted("{}('{}', {}, {}, {}, {})", show_vim_link_hints_script,
+            static_cast<char>(command), browser_page ? "true"sv : "false"sv, background, foreground, font_size));
+        if (command == 'a')
+            view->page().select_vim_link_hint(script, WebView::WebContentPage::VimHintAction::LinkTarget);
+        else
+            view->run_javascript(script);
+        break;
+    }
+    case 'x':
+        view->run_javascript("document[Symbol.for('ladybird.vimLinkHints')]?.cancel()"_string);
+        break;
+    case 'p':
+        if (is_label_letter(first)) {
+            view->run_javascript(MUST(String::formatted("document[Symbol.for('ladybird.vimLinkHints')]?.filter('{}')", static_cast<char>(first))));
+        } else if (!first) {
+            view->run_javascript("document[Symbol.for('ladybird.vimLinkHints')]?.filter('')"_string);
+        }
+        break;
+    case 'n':
+    case 'm': {
+        using Action = WebView::WebContentPage::VimHintAction;
+        view->page().select_vim_link_hint(R"js((() => {
+            const node = getSelection()?.focusNode;
+            const link = (node?.parentElement?.closest('a[href]') || document.activeElement?.closest('a[href]'));
+            if (link && /^(https?|file):$/.test(link.protocol)) return link.href;
+        })())js"_string,
+            command == 'n' ? Action::CurrentTab : Action::NewTab);
+        break;
+    }
+    case '[':
+    case ']':
+    case '{':
+    case '}': {
+        bool next = command == ']' || command == '}';
+        auto script = MUST(String::formatted(R"js(
+            ((rel) => {{
+                const links = [...document.querySelectorAll('a[href],link[rel][href]')].filter(a => /^https?:$/.test(a.protocol));
+                const label = rel === 'next' ? /^(next( page)?|[›»→>]+)$/i : /^(prev(ious)?( page)?|[‹«←<]+)$/i;
+                return (links.find(a => a.relList.contains(rel)) || links.find(a => label.test((a.getAttribute('aria-label') || a.textContent).trim())))?.href;
+            }})('{}')
+        )js",
+            next ? "next"sv : "prev"sv));
+        using Action = WebView::WebContentPage::VimHintAction;
+        view->page().select_vim_link_hint(script, command == '[' || command == ']' ? Action::CurrentTab : Action::NewTab);
+        break;
+    }
+    case 'H':
+    case 'E':
+    case 'I':
+    case 'J':
+    case 'W':
+    case 'Y':
+    case 'O':
+    case 'Q':
+    case 'D':
+    case 'R':
+    case 'Z':
+    case 's':
+    case 'B':
+    case 'T': {
+        if (!is_label_letter(first) || !is_label_letter(second))
+            return;
+        auto script = MUST(String::formatted("document[Symbol.for('ladybird.vimLinkHints')]?.select('{}{}')", static_cast<char>(first), static_cast<char>(second)));
+        using Action = WebView::WebContentPage::VimHintAction;
+        auto action = Action::CurrentTab;
+        if (command == 'Y' || command == 'O' || command == 'Q' || command == 'D') {
+            view->page().select_vim_link_hint(script, Action::LinkTarget, [view_id = view->view_id(), command](URL::URL const& url) {
+                if (auto* ui = ConnectionFromUI::the())
+                    ui->send<Messages::HubClient::ViewKeyboardTarget>(view_id, command, url);
+            });
+            break;
+        }
+        if (command == 'W' || command == 'Z')
+            action = Action::NewWindow;
+        else if (command == 'T' || command == 'J')
+            action = Action::NewTab;
+        else if (command == 'B' || command == 'R')
+            action = Action::BackgroundTab;
+        view->page().select_vim_link_hint(script, action);
+        break;
+    }
+    }
+}
+
+void hub_view_scroll_for_vim_navigation(View* view, u8 command, i32 count)
+{
+    if (!view || !Application::browser_options().vim_navigation || count < 1 || count > 1000)
+        return;
+
+    int distance = 40 * count;
+    switch (command) {
+    case 'M':
+    case 'J':
+        // Marks live only for the lifetime of this document. Only integer data crosses into JS.
+        view->run_javascript(MUST(String::formatted(R"js(
+            ((save, key) => {{
+                const marks = document[Symbol.for('ladybird.keyboardMarks')] ??= new Map();
+                const here = [scrollX, scrollY];
+                if (save) marks.set(key, here);
+                else if (marks.has(key)) {{
+                    const point = marks.get(key);
+                    marks.set(39, here);
+                    window.scrollTo(point[0], point[1]);
+                }}
+            }})({}, {})
+        )js",
+            command == 'M' ? 1 : 0, count)));
+        break;
+    case 'v':
+    case 'V':
+        view->run_javascript(MUST(String::formatted("{}({}, {})", keyboard_caret_script, count, command == 'V' ? 1 : 0)));
+        break;
+    case 'd':
+    case 'u':
+    case 'f':
+    case 'b': {
+        auto half_pages = (command == 'd' || command == 'u' ? 1 : 2) * count;
+        view->run_javascript(MUST(String::formatted("void window.scrollBy(0, window.innerHeight * {} / 2)", command == 'b' || command == 'u' ? -half_pages : half_pages)));
+        break;
+    }
+    case '%':
+        if (count <= 100)
+            view->run_javascript(MUST(String::formatted("void window.scrollTo(window.scrollX, (document.scrollingElement.scrollHeight - window.innerHeight) * {} / 100)", count)));
+        break;
+    case 'h':
+    case 'l':
+        view->run_javascript(MUST(String::formatted("void window.scrollBy({}, 0)", command == 'h' ? -distance : distance)));
+        break;
+    case 'j':
+    case 'k':
+        view->run_javascript(MUST(String::formatted("void window.scrollBy(0, {})", command == 'k' ? -distance : distance)));
+        break;
+    case 'g':
+        view->run_javascript("void window.scrollTo(window.scrollX, 0)"_string);
+        break;
+    case 'G':
+        view->run_javascript("void window.scrollTo(window.scrollX, document.scrollingElement.scrollHeight)"_string);
+        break;
+    }
 }
 
 void hub_request_platform_features_description(u64 request_id)

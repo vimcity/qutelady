@@ -52,10 +52,12 @@
     NSPoint m_target_origins[3];
     bool m_update_scheduled;
     bool m_is_applying_offset;
+    bool m_hide_controls;
 }
 
 - (instancetype)initWithWindow:(NSWindow*)window xOffset:(int)x_offset yOffset:(int)y_offset;
 - (void)applyWindowControlOffsets;
+- (void)setControlsHidden:(BOOL)hidden;
 - (void)updateTargetOriginForButton:(NSButton*)button;
 - (void)scheduleWindowControlOffsetUpdate:(NSButton*)button;
 - (void)windowControlFrameDidChange:(NSNotification*)notification;
@@ -84,6 +86,7 @@
     for (size_t i = 0; i < std::size(button_types); ++i) {
         auto* button = [window standardWindowButton:button_types[i]];
         m_buttons[i] = [button retain];
+        [button addObserver:self forKeyPath:@"hidden" options:0 context:nullptr];
         button.postsFrameChangedNotifications = YES;
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(windowControlFrameDidChange:) name:NSViewFrameDidChangeNotification object:button];
         [self updateTargetOriginForButton:button];
@@ -96,9 +99,26 @@
 - (void)dealloc
 {
     [NSNotificationCenter.defaultCenter removeObserver:self];
-    for (auto* button : m_buttons)
+    for (auto* button : m_buttons) {
+        [button removeObserver:self forKeyPath:@"hidden"];
         [button release];
+    }
     [super dealloc];
+}
+
+- (void)setControlsHidden:(BOOL)hidden
+{
+    m_hide_controls = hidden;
+    for (auto* button : m_buttons)
+        button.hidden = hidden;
+}
+
+// AppKit may re-show a standard button independently of Qt, e.g. when changing window state.
+- (void)observeValueForKeyPath:(NSString*)keyPath ofObject:(id)object change:(NSDictionary*)change context:(void*)context
+{
+    NSButton* button = object;
+    if (m_hide_controls && !button.hidden)
+        button.hidden = YES;
 }
 
 - (void)applyWindowControlOffsets
@@ -155,6 +175,7 @@
 @end
 
 @interface LadybirdShadowView : NSView
+@property(nonatomic, assign) NSView* glassBackdrop; // Retained by the subview hierarchy.
 @end
 
 @implementation LadybirdShadowView
@@ -995,6 +1016,13 @@ void set_appkit_window_content_aspect_ratio(QWidget& widget, Gfx::IntSize aspect
 
 static char s_window_control_offset_observer_key;
 
+void set_appkit_window_controls_hidden(QWidget& widget, bool hidden)
+{
+    auto* view = reinterpret_cast<NSView*>(widget.internalWinId());
+    LadybirdWindowControlOffsetObserver* observer = objc_getAssociatedObject(view.window, &s_window_control_offset_observer_key);
+    [observer setControlsHidden:hidden];
+}
+
 void offset_appkit_window_controls(QWidget& widget, int x_offset, int y_offset)
 {
     auto* view = appkit_view_of(widget);
@@ -1314,13 +1342,41 @@ void AppKitViewShadow::follow(QWidget& widget, QMargins const& room, qreal corne
     caster.cornerRadius = corner_radius;
     auto* fill = CGColorCreateSRGB(fill_color.redF(), fill_color.greenF(), fill_color.blueF(), fill_color.alphaF());
     caster.backgroundColor = fill;
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+    if (@available(macOS 26.0, *)) {
+        // This view follows the native Qt surface above the page's IOSurface. Keep the
+        // controls in Qt so the glass cannot intercept typing, clicks or accessibility.
+        bool glass = widget.property("quteladyGlass").toBool()
+            && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+        auto* shadow_view = static_cast<LadybirdShadowView*>(view);
+        auto* effect = static_cast<NSGlassEffectView*>(shadow_view.glassBackdrop);
+        if (glass) {
+            if (!effect) {
+                effect = [[[NSGlassEffectView alloc] initWithFrame:caster_frame] autorelease];
+                effect.style = NSGlassEffectViewStyleRegular;
+                effect.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+                [view addSubview:effect];
+                shadow_view.glassBackdrop = effect;
+            }
+            effect.cornerRadius = corner_radius;
+            effect.frame = caster_frame;
+            effect.hidden = NO;
+            caster.backgroundColor = nullptr;
+        } else {
+            effect.hidden = YES;
+        }
+        if (widget.property("quteladyNativeGlass").toBool() != glass)
+            widget.setProperty("quteladyNativeGlass", glass);
+    }
+#endif
     CGColorRelease(fill);
     auto* shadow = CGColorCreateSRGB(shadow_color.redF(), shadow_color.greenF(), shadow_color.blueF(), shadow_color.alphaF());
     caster.shadowColor = shadow;
     CGColorRelease(shadow);
-    caster.shadowOpacity = 1;
+    bool omnibar = widget.objectName() == "keyboardOmnibar";
+    caster.shadowOpacity = omnibar ? 0.75 : 1;
     caster.shadowRadius = blur_radius;
-    caster.shadowOffset = CGSizeMake(0, -y_offset);
+    caster.shadowOffset = CGSizeMake(0, omnibar ? -5 : -y_offset);
     auto* shadow_path = CGPathCreateWithRoundedRect(CGRectMake(0, 0, caster_frame.size.width, caster_frame.size.height), corner_radius, corner_radius, nullptr);
     caster.shadowPath = shadow_path;
     CGPathRelease(shadow_path);

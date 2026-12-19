@@ -221,9 +221,12 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         auto configuration = app->configuration_for_new_window();
 
         // FIXME: On private launch, defer regular session recovery until the user opens a regular window.
-        auto* restored_window = app->restore_previous_session(configuration);
+        auto* restored_window = browser_options.recover_blank ? nullptr : app->restore_previous_session(configuration);
 
-        if (browser_options.new_window == WebView::NewWindow::Private) {
+        if (browser_options.recover_blank) {
+            auto privacy = browser_options.new_window == WebView::NewWindow::Private ? WebView::IsPrivate::Yes : WebView::IsPrivate::No;
+            app->new_window({ URL::about_blank() }, configuration, Ladybird::BrowserWindow::IsPopupWindow::No, privacy);
+        } else if (browser_options.new_window == WebView::NewWindow::Private) {
             app->offer_to_restore_unexpectedly_closed_tabs();
             app->on_new_window(browser_options.urls, WebView::IsPrivate::Yes);
         } else if (restored_window) {
@@ -237,7 +240,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             app->offer_to_restore_unexpectedly_closed_tabs();
         } else {
             auto& window = app->new_window(browser_options.urls, configuration);
-            window.setWindowTitle(BROWSER_PRODUCT_NAME);
+            window.setWindowTitle("qutelady");
             app->offer_to_restore_unexpectedly_closed_tabs();
         }
     }

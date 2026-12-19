@@ -1222,6 +1222,12 @@ void HubConnection::view_link_unhover(u64 view_id)
         view->on_link_unhover();
 }
 
+void HubConnection::view_keyboard_target(u64 view_id, u8 action, URL::URL url)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_keyboard_target)
+        view->on_keyboard_target(action, url);
+}
+
 void HubConnection::view_title_change(u64 view_id, Utf16String title)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_title_change)

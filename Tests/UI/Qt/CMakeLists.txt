@@ -38,6 +38,9 @@ set(TEST_SOURCES
     TestDownloadPresentation.cpp
     TestHiddenPageSizing.cpp
     TestJavaScriptDialog.cpp
+    TestKeyboardBindings.cpp
+    TestKeyboardRecovery.cpp
+    TestKeyboardUserscript.cpp
     TestLadybirdMenu.cpp
     TestLocationEdit.cpp
     TestNativeTextEditingLineEdit.cpp
@@ -167,4 +170,25 @@ if (APPLE AND LADYBIRD_ENABLE_SPARKLE)
             set_property(TARGET ${target} APPEND PROPERTY BUILD_RPATH "${sparkle_frameworks_directory}")
         endif()
     endforeach()
+endif()
+
+if (LINUX AND NOT ANDROID AND NOT TARGET Qt6::GuiPrivate)
+    find_package(Qt6GuiPrivate QUIET)
+endif()
+if ((APPLE OR LINUX) AND TARGET Qt6::GuiPrivate)
+    find_package(Qt6 REQUIRED COMPONENTS Network)
+    add_executable(TestKeyboardBrowser EXCLUDE_FROM_ALL TestKeyboardBrowser.cpp)
+    target_link_libraries(TestKeyboardBrowser PRIVATE ladybird_impl Qt6::GuiPrivate Qt6::Network)
+    target_compile_definitions(TestKeyboardBrowser PRIVATE KEYBOARD_HELPER_DIR="$<TARGET_FILE_DIR:ladybird>")
+    add_dependencies(TestKeyboardBrowser ladybird)
+endif()
+if (APPLE AND TARGET TestKeyboardBrowser)
+    target_sources(TestKeyboardBrowser PRIVATE KeyboardWindowControls.mm)
+    # The Qt UI finds its resources relative to the executable, as in the shipping app.
+    # Give the test its own layout so building it cannot alter the signed browser bundle.
+    set(keyboard_test_contents "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/KeyboardTest/Contents")
+    set_target_properties(TestKeyboardBrowser PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${keyboard_test_contents}/MacOS")
+    add_custom_command(TARGET TestKeyboardBrowser POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E create_symlink "$<TARGET_FILE_DIR:ladybird>/../Resources" "${keyboard_test_contents}/Resources"
+        VERBATIM)
 endif()

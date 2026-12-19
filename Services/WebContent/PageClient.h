@@ -132,7 +132,7 @@ public:
     Optional<Web::HTML::ConsoleInputCompletion> complete_js_console_input(StringView input);
     virtual void did_execute_js_console_input(WebView::DebuggerValue const&) override;
     ErrorOr<WebView::DebuggerObjectProperties> console_object_properties(u64 object_id);
-    void run_javascript(StringView js_source);
+    void run_javascript(StringView js_source, Optional<u64> vim_hint_request);
     virtual void did_output_js_console_message(WebView::ConsoleOutput const&) override;
 
     Vector<Web::CSS::StyleSheetIdentifier> list_style_sheets() const;

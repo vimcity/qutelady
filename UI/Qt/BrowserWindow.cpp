@@ -755,6 +755,13 @@ static TabLayoutChoice tab_layout_choice(WebView::TabSettings const& tab_setting
 void BrowserWindow::initialize_window_context_menu()
 {
     m_window_context_menu = new QMenu(this);
+    if (Application::browser_options().vim_navigation) {
+        auto* controls = m_window_context_menu->addAction(tr("Toggle Browser Controls"));
+        connect(controls, &QAction::triggered, m_tabs_container, &TabWidget::toggle_keyboard_chrome);
+        connect(m_window_context_menu, &QMenu::aboutToShow, this, [controls] {
+            controls->setVisible(!Application::settings().tab_settings().vertical_tabs_enabled);
+        });
+    }
 
     auto* new_tab_action = m_window_context_menu->addAction("New &Tab");
     QObject::connect(new_tab_action, &QAction::triggered, this, [this] {
@@ -880,7 +887,10 @@ void BrowserWindow::open_new_tab(TabLocation location)
     else
         tab.navigate(configured);
     tab.set_url_is_hidden(true);
-    tab.focus_location_editor(focus_ring_transition);
+    // The selected tab already has page focus. In keyboard mode leave it there
+    // so normal commands work before the first navigation, including J and K.
+    if (!Application::browser_options().vim_navigation)
+        tab.focus_location_editor(focus_ring_transition);
 }
 
 void BrowserWindow::duplicate_tab(Tab& source_tab, Web::HTML::ActivateTab activate_tab, Optional<i32> history_step)
@@ -1171,6 +1181,10 @@ void BrowserWindow::initialize_tab(Tab* tab, Optional<SessionStore::ReopenedTab>
             tab->set_session_tab_id(session_tab_id.value());
     }
 
+    if (is_private() == WebView::IsPrivate::No) {
+        Application::the().schedule_url_backup();
+        QObject::connect(tab, &Tab::url_changed, this, [] { Application::the().schedule_url_backup(); });
+    }
     QObject::connect(tab, &Tab::title_changed, this, &BrowserWindow::tab_title_changed);
     QObject::connect(tab, &Tab::favicon_changed, this, &BrowserWindow::tab_favicon_changed);
     QObject::connect(tab, &Tab::audio_state_changed, this, &BrowserWindow::tab_audio_state_changed);
@@ -1377,6 +1391,7 @@ void BrowserWindow::set_current_tab(Tab* tab)
         m_current_tab->view().set_current_tab_of_window(false);
     }
 
+    m_last_focused_tab = m_current_tab;
     m_current_tab = tab;
     m_background_tabs_from_current_tab.clear();
     m_tabs_container->show_page_of(tab);
@@ -1444,6 +1459,15 @@ void BrowserWindow::reposition_page_cards()
     }
 }
 
+void BrowserWindow::activate_last_tab()
+{
+    if (m_last_focused_tab) {
+        auto index = tab_index(m_last_focused_tab);
+        if (index >= 0)
+            activate_tab(index);
+    }
+}
+
 void BrowserWindow::activate_tab(int index)
 {
     m_tabs_container->set_current_index(index);
@@ -1490,6 +1514,8 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
         auto batch = batch_reports_to_hub();
         m_tabs_container->remove_tab(index);
     }
+    if (is_private() == WebView::IsPrivate::No)
+        Application::the().schedule_url_backup();
     if (auto session_tab_id = tab->session_tab_id(); session_tab_id.has_value()) {
         SessionStore::TabClosed closed {
             .tab_id = *session_tab_id,
@@ -1633,6 +1659,19 @@ void BrowserWindow::unload_tab(Tab& tab)
     if (&tab == m_current_tab)
         activate_tab(*tab_to_select_when_unloading(*this, tab_index(&tab), *other_view_ids));
     tab.view().unload_by_user();
+}
+
+QList<QUrl> BrowserWindow::keyboard_session_urls() const
+{
+    QList<QUrl> urls;
+    if (is_private() == WebView::IsPrivate::Yes)
+        return urls;
+    for (int i = 0; i < m_tabs_container->count(); ++i) {
+        auto url = tab_at(i)->url();
+        if (url.scheme() == "http"sv || url.scheme() == "https"sv)
+            urls.append(QUrl(qstring_from_ak_string(url.serialize())).adjusted(QUrl::RemoveUserInfo));
+    }
+    return urls;
 }
 
 void BrowserWindow::move_tab(int old_index, int new_index)
@@ -1789,8 +1828,8 @@ int BrowserWindow::tab_index(Tab* tab)
 void BrowserWindow::update_window_title(QString const& title)
 {
     char const* format = is_private() == WebView::IsPrivate::Yes
-        ? "%1 - " BROWSER_PRODUCT_NAME " (Private)"
-        : "%1 - " BROWSER_PRODUCT_NAME;
+        ? "%1 — qutelady (Private)"
+        : "%1 — qutelady";
     setWindowTitle(QString(format).arg(title));
 }
 
@@ -2286,6 +2325,8 @@ bool BrowserWindow::event(QEvent* event)
     if (event->type() == QEvent::Show) {
         hide_appkit_window_title(*this);
         offset_appkit_window_controls(*this, NATIVE_WINDOW_CONTROL_X_OFFSET, NATIVE_WINDOW_CONTROL_Y_OFFSET);
+        if (m_tabs_container->minimal_chrome())
+            set_appkit_window_controls_hidden(*this, true);
     }
     // NB: Qt sends this right after it sets the native title, which also puts the controls back in their default place.
     if (event->type() == QEvent::WindowTitleChange)
@@ -2296,6 +2337,8 @@ bool BrowserWindow::event(QEvent* event)
             QTimer::singleShot(0, this, [this] {
                 hide_appkit_window_title(*this);
                 offset_appkit_window_controls(*this, NATIVE_WINDOW_CONTROL_X_OFFSET, NATIVE_WINDOW_CONTROL_Y_OFFSET);
+                if (m_tabs_container->minimal_chrome())
+                    set_appkit_window_controls_hidden(*this, true);
             });
         }
     }
@@ -2854,6 +2897,10 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
     m_closing_for_hub = true;
     report_window_to_hub();
 
+    if (is_private() == WebView::IsPrivate::No && !Application::the().is_quit_in_progress()) {
+        Application::the().write_url_backup();
+        Application::the().schedule_url_backup();
+    }
     Vector<Function<void()>> close_requests;
     for_each_tab([&](auto& tab) {
         close_requests.append(tab.prepare_for_window_close());

@@ -812,7 +812,7 @@ void Application::create_help_actions()
     update_review_crash_reports_action();
     m_help_menu->addSeparator();
 
-    add_menu_action(*m_help_menu, "About " BROWSER_NAME ""sv, [this]() {
+    add_menu_action(*m_help_menu, "About qutelady"sv, [this]() {
         activate_or_open_tab_with_url(URL::about_version());
     });
 
@@ -821,7 +821,7 @@ void Application::create_help_actions()
         HubConnection::the().async_check_for_updates(WebView::UpdateCheckTrigger::UserInitiated);
     });
 
-    // On macOS, this moves the item into the application menu, below About Ladybird.
+    // On macOS, this moves the item into the application menu, below About qutelady.
     check_for_updates_action->setMenuRole(QAction::ApplicationSpecificRole);
 #endif
 }

@@ -618,8 +618,30 @@ void EventLoop::process_input_events() const
             auto result = event.event.visit(
                 [&](Web::KeyEvent const& key_event) {
                     switch (key_event.type) {
-                    case Web::KeyEvent::Type::KeyDown:
-                        return page.handle_keydown(key_event.key, key_event.modifiers, key_event.code_point, key_event.repeat, key_event.should_insert_text, key_event.async_scroll_performed_default_action, key_event.editing_commands, key_event.native_editing_binding_resolved, key_event.user_input_scroll_count_with_nothing_to_scroll, key_event.physical_key, key_event.unmodified_key);
+                    case Web::KeyEvent::Type::KeyDown: {
+                        GC::Root<DOM::Node> editor;
+                        if (key_event.vim_blur_editor_on_unhandled_escape && key_event.key == UIEvents::KeyCode::Key_Escape) {
+                            if (auto focused_navigable = page.hosted_focused_navigable()) {
+                                if (auto document = focused_navigable->active_document(); document && document->active_input_events_target()) {
+                                    if (auto focused = document->focused_area())
+                                        editor = GC::make_root(*focused);
+                                }
+                            }
+                        }
+
+                        auto key_result = page.handle_keydown(key_event.key, key_event.modifiers, key_event.code_point, key_event.repeat, key_event.should_insert_text, key_event.async_scroll_performed_default_action, key_event.editing_commands, key_event.native_editing_binding_resolved, key_event.user_input_scroll_count_with_nothing_to_scroll, key_event.physical_key, key_event.unmodified_key);
+                        // A page may consume Escape to close its suggestions. Still leave insert mode
+                        // if the original editor is focused. Never blur a newly focused control.
+                        if (editor.ptr() && key_result != EventResult::Dropped) {
+                            auto focused_navigable = page.hosted_focused_navigable();
+                            auto document = focused_navigable ? focused_navigable->active_document() : nullptr;
+                            if (document && document->focused_area().ptr() == editor.ptr()) {
+                                run_unfocusing_steps(editor.ptr());
+                                return EventResult::Handled;
+                            }
+                        }
+                        return key_result;
+                    }
                     case Web::KeyEvent::Type::KeyUp:
                         return page.handle_keyup(key_event.key, key_event.modifiers, key_event.code_point, key_event.repeat, key_event.physical_key, key_event.unmodified_key);
                     }

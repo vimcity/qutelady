@@ -1640,6 +1640,14 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
         return;
     }
 
+    if (request == "set-page-theme") {
+        auto& target = page->page();
+        auto source = Utf16String::from_utf8(argument);
+        if (target.user_style().has_value() ? *target.user_style() != source : !source.is_empty())
+            target.set_user_style(move(source));
+        return;
+    }
+
     if (request == "clear-user-style") {
         page->page().set_user_style({});
         return;
@@ -3116,6 +3124,18 @@ void ConnectionFromClient::request_internal_page_info(Web::PageId page_id, WebVi
 
     StringBuilder builder;
 
+    if (has_flag(type, WebView::PageInfoType::DOMTree)) {
+        if (auto doc = page->page().local_traversable()->active_document())
+            Web::dump_tree(builder, *doc);
+    }
+
+    if (has_flag(type, WebView::PageInfoType::StyleSheets)) {
+        if (auto doc = page->page().local_traversable()->active_document()) {
+            for (auto& sheet : doc->style_scope().style_sheets())
+                Web::dump_sheet(builder, sheet);
+        }
+    }
+
     if (has_flag(type, WebView::PageInfoType::Text)) {
         append_page_text(page->page(), builder);
     }
@@ -3183,7 +3203,7 @@ void ConnectionFromClient::request_internal_page_info(Web::PageId page_id, WebVi
                     builder.append("\""sv);
                 }
 
-                if (!node->details->value.is_empty()) {
+                if (!node->is_password && !node->details->value.is_empty()) {
                     builder.append(" value=\""sv);
                     builder.append(node->details->value.bytes_as_string_view());
                     builder.append("\""sv);
@@ -3567,6 +3587,9 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
                 // NB: Password fields report no surrounding text and are marked as sensitive. Composition still
                 //     works without surrounding text.
                 is_sensitive = true;
+            } else if (input_element && (input_element->type_state() == Web::HTML::HTMLInputElement::TypeAttributeState::Email || input_element->type_state() == Web::HTML::HTMLInputElement::TypeAttributeState::Number)) {
+                // These fields accept typing but do not expose the text-selection API.
+                is_enabled = input_element->is_mutable();
             } else if (text_control->selection_applies()) {
                 auto value = text_control->relevant_value();
                 auto selection_start = text_control->selection_start();
@@ -4057,10 +4080,10 @@ void ConnectionFromClient::complete_js_console_input(Web::PageId page_id, u64 re
     async_did_complete_js_console_input(page_id, request_id, move(completion->matches), move(completion->match_prop));
 }
 
-void ConnectionFromClient::run_javascript(Web::PageId page_id, String js_source)
+void ConnectionFromClient::run_javascript(Web::PageId page_id, String js_source, Optional<u64> vim_hint_request)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->run_javascript(js_source);
+        page->run_javascript(js_source, vim_hint_request);
 }
 
 void ConnectionFromClient::did_open_dialog_in_another_process(Web::PageId page_id, Web::Page::PendingDialog dialog, Utf16String message)

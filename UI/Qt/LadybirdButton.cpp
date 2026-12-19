@@ -69,8 +69,8 @@ LadybirdButton::LadybirdButton(WebView::IsPrivate is_private, QWidget* parent)
     , m_is_private(is_private)
 {
     setObjectName("LadybirdButton");
-    setAccessibleName(is_private == WebView::IsPrivate::Yes ? BROWSER_NAME " menu, private window" : BROWSER_NAME " menu");
-    setToolTip(is_private == WebView::IsPrivate::Yes ? BROWSER_NAME " menu, private window" : BROWSER_NAME " menu");
+    setAccessibleName(is_private == WebView::IsPrivate::Yes ? "qutelady menu, private window" : "qutelady menu");
+    setToolTip(is_private == WebView::IsPrivate::Yes ? "qutelady menu, private window" : "qutelady menu");
     setFocusPolicy(Qt::TabFocus);
     setPopupMode(QToolButton::InstantPopup);
     setFixedSize(sizeHint());

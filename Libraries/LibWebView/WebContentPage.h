@@ -97,6 +97,14 @@ public:
     // The view, or nothing for a page that has none yet or whose view is gone already.
     ViewImplementation* view_if_exists() const;
     bool displays_tab() const;
+    enum class VimHintAction : u8 {
+        CurrentTab,
+        NewTab,
+        BackgroundTab,
+        NewWindow,
+        LinkTarget,
+    };
+    void select_vim_link_hint(String const&, VimHintAction, Function<void(URL::URL const&)> = {});
     String dump_process_tree() const;
     Optional<CanonicalNavigable&> hosted_navigable(Web::HTML::CrossProcessId) const;
     bool hosts_active_document_of(CanonicalNavigable const&) const;
@@ -293,6 +301,14 @@ public:
 private:
     void update_system_sleep_inhibitor();
 
+    u64 m_next_vim_hint_request { 1 };
+    struct PendingVimHint {
+        u64 request_id;
+        Web::HTML::CrossProcessId document_id;
+        VimHintAction action;
+        Function<void(URL::URL const&)> target;
+    };
+    Optional<PendingVimHint> m_pending_vim_hint_request;
     void relay_finished_input_event(WebContentPage const& reporting_page, u64 event_id, Web::EventResult event_result, Optional<Web::HTML::CrossProcessId> scrolling_navigable_id);
     Optional<CanonicalNavigable&> population_worker_navigable(Web::HTML::CrossProcessId navigable_id) const;
     bool holds_container_of(CanonicalNavigable const& child_frame, StringView message_name);
@@ -331,6 +347,7 @@ private:
     virtual void did_hover_link(URL::URL url) override;
     virtual void did_unhover_link() override;
     virtual void did_click_link(Web::HTML::PreparedNavigationDescriptor navigation, ByteString target, unsigned modifiers) override;
+    virtual void did_select_vim_link_hint(u64 request_id, Optional<Web::HTML::PreparedNavigationDescriptor>) override;
     virtual void did_middle_click_link(Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned) override;
     virtual void did_inspect_storage(u64 request_id, String storage_items) override;
     virtual void did_inspect_grid_layouts(String grid_layouts) override;

@@ -55,6 +55,7 @@ struct WEBCOMMON_API KeyEvent {
     Web::UIEvents::KeyCode physical_key { Web::UIEvents::KeyCode::Key_Invalid };
     // The key for the character the key types with no modifiers held, or Key_Invalid where the UI can't tell.
     Web::UIEvents::KeyCode unmodified_key { Web::UIEvents::KeyCode::Key_Invalid };
+    bool vim_blur_editor_on_unhandled_escape { false };
 };
 
 inline bool is_keyboard_scroll_key(Web::UIEvents::KeyCode key, u32 modifiers)

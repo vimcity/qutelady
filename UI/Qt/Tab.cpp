@@ -10,11 +10,13 @@
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Promise.h>
+#include <LibURL/InternalURLs.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
 #include <LibWakeLock/DisplaySleepInhibitor.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/PageTranslation.h>
+#include <LibWebView/SearchEngine.h>
 #include <LibWebView/URL.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebContentClient.h>
@@ -22,9 +24,15 @@
 #include <UI/Qt/BookmarkPopover.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserWindow.h>
+#include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
+#include <UI/Qt/KeyboardInspector.h>
+#include <UI/Qt/KeyboardPageStyle.h>
+#include <UI/Qt/KeyboardPalette.h>
+#include <UI/Qt/KeyboardTheme.h>
+#include <UI/Qt/KeyboardUserscript.h>
 #include <UI/Qt/LadybirdButton.h>
 #if defined(AK_OS_MACOS)
 #    include <UI/Qt/MacWindow.h>
@@ -44,7 +52,12 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QColorDialog>
+#include <QComboBox>
 #include <QCursor>
+#include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDynamicPropertyChangeEvent>
 #include <QFileDialog>
 #include <QFont>
@@ -52,15 +65,23 @@
 #include <QHBoxLayout>
 #include <QImage>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QLocale>
 #include <QMenu>
 #include <QMimeData>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
+#include <QProcess>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QSplitter>
+#include <QStandardPaths>
+#include <QTimeEdit>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <UI/Qt/RemoteDownloads.h>
 
 namespace Ladybird {
 
@@ -166,6 +187,887 @@ void Tab::create_tab_shell()
     create_tab_context_menu();
 }
 
+// In the minimal layout the location editor has no visible geometry. Keep site
+// prompts attached to the visible origin, even when the window is moved.
+static void position_toolbar_popover(Popover& popover, QWidget& anchor, QLabel* origin, PopoverAlignment alignment = PopoverAlignment::Trailing)
+{
+    if (origin && origin->isVisible() && !anchor.isVisible())
+        move_popover_above(popover, *origin, PopoverAlignment::Trailing);
+    else
+        move_popover_below(popover, anchor, alignment);
+}
+
+void Tab::apply_page_theme(QUrl const& target, bool new_document)
+{
+    if (!is_loaded() || !m_keyboard_prompt)
+        return;
+    auto automatic = KeyboardPageStyle::automatic(target) && !Theme::has_increased_contrast();
+    if (automatic && m_auto_page_theme && !new_document)
+        return;
+    m_canvas_timer->stop();
+    m_canvas_softened = false;
+    m_auto_page_theme = automatic;
+    // Clear any previous page's override before measuring the new document.
+    send_page_style(KeyboardPageStyle::css(target, false, m_window->is_private() == WebView::IsPrivate::No));
+    if (automatic && !new_document && m_dark_canvas)
+        m_canvas_timer->start();
+}
+
+void Tab::send_page_style(QString const& css)
+{
+    HubConnection::the().async_view_debug_request(view().view_id(), "set-page-theme"sv, ak_byte_string_from_qstring(css));
+}
+
+void Tab::initialize_keyboard_controls(QBoxLayout& layout)
+{
+    // Sample the top-level canvas reported by the renderer, without inspecting page content.
+    // Wait out transient colors during navigation and never classify our own replacement.
+    m_canvas_timer = new QTimer(this);
+    m_canvas_timer->setSingleShot(true);
+    m_canvas_timer->setInterval(160);
+    connect(m_canvas_timer, &QTimer::timeout, this, [this] {
+        if (!m_auto_page_theme || !m_dark_canvas || m_canvas_softened)
+            return;
+        auto target = QUrl(qstring_from_ak_string(url().serialize()));
+        if (!KeyboardPageStyle::automatic(target))
+            return;
+        m_canvas_softened = true;
+        send_page_style(KeyboardPageStyle::css(target, true));
+    });
+    auto on_background = AK::move(view().on_page_background_color_change);
+    view().on_page_background_color_change = [this, previous = AK::move(on_background)](Gfx::Color color) {
+        if (previous)
+            previous(color);
+        if (m_canvas_softened)
+            return;
+        static auto const cutoff = Gfx::Color(0x14, 0x18, 0x1c).relative_luminance();
+        m_dark_canvas = color.alpha() == 255 && color.relative_luminance() < cutoff;
+        if (!m_auto_page_theme || !m_dark_canvas)
+            m_canvas_timer->stop();
+        else if (!m_canvas_timer->isActive())
+            m_canvas_timer->start();
+    };
+    auto* bar = new QWidget(this);
+    bar->setObjectName("keyboardStatusBar");
+    bar->setAttribute(Qt::WA_StyledBackground);
+    bar->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
+    m_keyboard_status = new QLabel(bar);
+    m_keyboard_status->setTextFormat(Qt::PlainText);
+    m_keyboard_status->setContentsMargins(6, 0, 6, 0);
+    m_keyboard_status->setObjectName("keyboardMode");
+    m_keyboard_status->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    auto const& error = Application::the().keyboard_config_error();
+    m_keyboard_status->setText(error.isEmpty() ? tr("NORMAL") : error);
+    auto* line = new QHBoxLayout(bar);
+    Theme::style_keyboard_status(*m_keyboard_status);
+    line->setSpacing(0);
+    m_keyboard_status->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
+    m_keyboard_origin = new QLabel(bar);
+    m_keyboard_origin->setObjectName("keyboardOrigin");
+    m_keyboard_origin->setTextFormat(Qt::PlainText);
+    m_keyboard_origin->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
+    m_keyboard_origin->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    m_keyboard_origin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    Theme::style_keyboard_status(*m_keyboard_origin);
+    line->addWidget(m_keyboard_status);
+    line->addWidget(m_keyboard_origin, 1);
+    layout.addWidget(bar);
+    m_keyboard_prompt = new KeyboardPalette(*this, layout, [this](QString const& command) { execute_keyboard_command(command); });
+    m_view->on_keyboard_status = [this](QString const& message) {
+        m_keyboard_status->setText(message);
+        Theme::style_keyboard_status(*m_keyboard_status);
+    };
+    m_view->on_keyboard_target = [this](u8 action, URL::URL const& target) {
+        if (!view().hasFocus() || !view().isActiveWindow())
+            return;
+        auto link = QUrl(qstring_from_ak_string(target.serialize())).adjusted(QUrl::RemoveUserInfo);
+        auto address = QString::fromUtf8(link.toEncoded());
+        if (action == 'Y') {
+            QApplication::clipboard()->setText(address);
+            m_keyboard_status->setText(tr("Copied link"));
+        } else if (action == 'D') {
+            if (link.scheme() == "https" || link.scheme() == "http")
+                view().download_url(target, RemoteView::PromptForPath::Yes);
+        } else if (action == 'O' || action == 'Q') {
+            show_keyboard_prompt((action == 'Q' ? "open -t " : "open ") + address);
+        }
+    };
+    m_view->on_vim_browser_command = [this](QString const& command) { execute_keyboard_command(command); };
+    m_view->on_keyboard_insert_mode_changed = [this](bool insert) {
+        auto const& error = Application::the().keyboard_config_error();
+        m_view->on_keyboard_status(error.isEmpty() ? (insert ? tr("INSERT") : tr("NORMAL")) : error);
+    };
+}
+
+void Tab::show_keyboard_prompt(QString const& initial)
+{
+    static_cast<KeyboardPalette*>(m_keyboard_prompt)->begin(initial);
+}
+
+void Tab::show_url_recovery()
+{
+    auto* recovery = Application::the().keyboard_recovery();
+    if (m_window->is_private() == WebView::IsPrivate::Yes || !recovery || recovery->generations().isEmpty()) {
+        m_keyboard_status->setText(tr("No URL backups available in this window"));
+        return;
+    }
+    auto* dialog = new QDialog(this);
+    dialog->setWindowTitle(tr("Recover tabs"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto* layout = new QVBoxLayout(dialog);
+    auto* generations = new QComboBox(dialog);
+    generations->setAccessibleName(tr("Backup generation"));
+    generations->addItems(recovery->generations());
+    layout->addWidget(generations);
+    auto* list = new QListWidget(dialog);
+    list->setAccessibleName(tr("Choose URLs to reopen"));
+    layout->addWidget(list);
+    auto populate = [recovery, list](QString const& generation) {
+        list->clear();
+        for (auto const& url : recovery->read(generation)) {
+            auto* item = new QListWidgetItem(QString::fromUtf8(url.toEncoded()), list);
+            item->setCheckState(Qt::Unchecked);
+        }
+    };
+    connect(generations, &QComboBox::currentTextChanged, dialog, populate);
+    populate(generations->currentText());
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Open | QDialogButtonBox::Cancel, dialog);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, [this, dialog, list] {
+        bool first = true;
+        for (int index = 0; index < list->count(); ++index) {
+            auto* item = list->item(index);
+            if (item->checkState() != Qt::Checked)
+                continue;
+            if (auto url = ak_url_from_qurl(QUrl(item->text())); url.has_value()) {
+                if (first)
+                    m_window->new_tab_from_url(*url, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::end());
+                else
+                    m_window->create_deferred_tab(url.release_value(), BrowserWindow::TabLocation::end());
+                first = false;
+            }
+        }
+        dialog->accept();
+    });
+    dialog->resize(700, 380);
+    dialog->open();
+}
+
+void Tab::execute_keyboard_command(QString const& text)
+{
+    if (text == "clear-search") {
+        if (m_find_in_page && m_find_in_page->isVisible()) {
+            view().find_in_page_end();
+            m_find_in_page->hide();
+        }
+        if (m_window->isFullScreen() && !m_window->fullscreen_mode().is_api_fullscreen())
+            m_window->exit_fullscreen();
+        return;
+    }
+    auto command = KeyboardBindings::parse(Application::the().keyboard_bindings().expand_alias(text.trimmed()));
+    if (!command) {
+        m_keyboard_status->setText(tr("Unknown command: %1").arg(text));
+        return;
+    }
+    using enum KeyboardAction;
+    if (command->action == Repeat) {
+        if (!m_keyboard_last_command.isEmpty())
+            execute_keyboard_command(QString(m_keyboard_last_command));
+        return;
+    }
+    if (command->action != Prompt && command->action != Help && command->action != NoOp)
+        m_keyboard_last_command = Application::the().keyboard_bindings().expand_alias(text.trimmed());
+    switch (command->action) {
+    case Repeat:
+    case NoOp:
+        break;
+    case UndoWindow:
+        Application::the().reopen_recently_closed_tab(m_window, {}, Application::ReopenClosedWindow::AlwaysNewWindow);
+        break;
+    case DevTools: {
+        auto const& target = command->argument;
+        if (target == "enable" || target == "disable" || target == "firefox") {
+#ifdef Q_OS_MACOS
+            if (target == "firefox" && !QFileInfo("/Applications/Firefox.app/Contents/MacOS/firefox").isExecutable() && QStandardPaths::findExecutable("firefox").isEmpty()) {
+                m_keyboard_status->setText(tr("Firefox is not installed. Use wi for the local inspector."));
+                break;
+            }
+#endif
+            HubConnection::the().async_keyboard_devtools(view().view_id(), target != "disable", target == "firefox");
+            break;
+        }
+        if (target == "focus" && (!m_keyboard_inspector || !m_keyboard_inspector->isVisible())) {
+            m_keyboard_status->setText(tr("Open the inspector with wi first"));
+            break;
+        }
+        if (!m_keyboard_inspector) {
+            if (target == "close")
+                break;
+            auto* splitter = findChild<QSplitter*>("keyboardPageSplit");
+            if (!splitter)
+                break;
+            m_keyboard_inspector = new KeyboardInspector(*this, *splitter);
+        }
+        m_keyboard_inspector->command(target);
+        break;
+    }
+    case SearchEngine: {
+        if (command->argument.isEmpty()) {
+            show_keyboard_prompt("search-engine ");
+            break;
+        }
+        auto& settings = Application::settings();
+        auto name = command->argument;
+        for (auto const& engine : WebView::builtin_search_engines()) {
+            auto candidate = qstring_from_ak_string(engine.name);
+            if (candidate.compare(name, Qt::CaseInsensitive) == 0)
+                name = candidate;
+        }
+        auto engine = settings.find_search_engine_by_name(ak_string_from_qstring(name));
+        if (!engine.has_value()) {
+            m_keyboard_status->setText(tr("Unknown engine · add it in about:settings#search"));
+            break;
+        }
+        auto options = settings.search_engine_settings();
+        auto const& host = Application::the().keyboard_bindings().suggestions_host();
+        if (!host.isEmpty())
+            options.suggestions = engine->suggestions_url.has_value() && QUrl(qstring_from_ak_string(*engine->suggestions_url)).host() == host;
+        options.engine = AK::move(engine);
+        settings.set_search_engine_settings(AK::move(options));
+        m_keyboard_status->setText(tr("Search engine · %1").arg(name));
+        break;
+    }
+    case BlockSite:
+    case UnblockSite: {
+        if (m_window->is_private() == WebView::IsPrivate::Yes) {
+            m_keyboard_status->setText(tr("Change site blocking in a normal window"));
+            break;
+        }
+        bool block = command->action == BlockSite;
+        if (command->argument.isEmpty()) {
+            show_keyboard_prompt(block ? "block-site " : "unblock-site ");
+            break;
+        }
+        m_keyboard_status->setText(KeyboardPalette::change_blocked_site(command->argument, block));
+        break;
+    }
+    case BindKey:
+    case SetOption:
+    case SetTemporary: {
+        if (command->argument.isEmpty()) {
+            show_keyboard_prompt(command->action == BindKey ? "bind " : command->action == SetTemporary ? "set -t "
+                                                                                                        : "set ");
+            break;
+        }
+        auto key = command->argument.section(' ', 0, 0);
+        auto value = command->argument.section(' ', 1).trimmed();
+        auto& app = Application::the();
+        auto& bindings = app.keyboard_bindings();
+        if (command->action != BindKey) {
+            if (key != "tabs.show" || (value != "always" && value != "multiple" && value != "never")) {
+                m_keyboard_status->setText(tr("Use set tabs.show always, multiple or never"));
+                break;
+            }
+        } else if (value.isEmpty()) {
+            bool prefix = false;
+            auto current = bindings.match(key, prefix);
+            m_keyboard_status->setText(current.isEmpty() ? tr("No binding for %1").arg(key) : key + " → " + current);
+            break;
+        }
+        if (command->action != SetTemporary) {
+            auto error = bindings.save_change(app.keyboard_config_path(), command->action == BindKey ? key : QString {}, value);
+            if (!error.isEmpty()) {
+                m_keyboard_status->setText(error);
+                break;
+            }
+        }
+        if (command->action != BindKey)
+            m_window->tab_widget().set_keyboard_tabs(value);
+        m_keyboard_status->setText(key + " → " + value);
+        break;
+    }
+    case Follow:
+    case FollowTab:
+        view().update_vim_link_hints(command->action == Follow ? 'n' : 'm');
+        break;
+    case Caret:
+    case CaretLine:
+    case MarkSet:
+    case MarkJump:
+    case Record:
+    case Play:
+        view().start_keyboard_mode(command->action);
+        break;
+    case Pass:
+        view().enter_keyboard_passthrough();
+        m_view->on_keyboard_status(tr("PASSTHROUGH · Shift-Escape to leave"));
+        break;
+    case NewTab:
+        m_window->open_new_tab();
+        break;
+    case PrivateWindow:
+    case NewWindow:
+        Application::the().open_new_window(command->action == PrivateWindow ? WebView::IsPrivate::Yes : m_window->is_private());
+        break;
+    case Home:
+        navigate(Application::settings().new_tab_page_url());
+        break;
+    case Stop:
+        view().stop_loading();
+        break;
+    case Fullscreen:
+        if (m_window->isFullScreen())
+            m_window->exit_fullscreen();
+        else
+            m_window->enter_fullscreen();
+        break;
+    case Only:
+        for (int i = m_window->tab_count() - 1; i >= 0; --i) {
+            if (i != tab_index() && !m_window->tab_at(i)->is_pinned())
+                m_window->request_to_close_tab(i);
+        }
+        break;
+    case Detach:
+        if (m_window->tab_count() > 1)
+            m_window->detach_tab_to_new_window(tab_index(), m_window->mapToGlobal(QPoint(24, 24)));
+        break;
+    case CloseOpposite:
+        if (tab_index() > 0)
+            m_window->activate_tab(tab_index() - 1);
+        m_window->request_to_close_tab(tab_index());
+        break;
+    case Download:
+        view().download_url(url(), RemoteView::PromptForPath::Yes);
+        break;
+    case DownloadCancel: {
+        Optional<u64> newest;
+        for (auto const& item : RemoteDownloads::the().downloads_of_session(m_window->is_private())) {
+            if (WebView::FileDownloader::status_is_active(item.status) && (!newest.has_value() || item.id > *newest))
+                newest = item.id;
+        }
+        if (newest.has_value())
+            RemoteDownloads::the().cancel_download(*newest);
+        else
+            m_keyboard_status->setText(tr("No active downloads"));
+        break;
+    }
+    case DownloadClear:
+        RemoteDownloads::the().prune_inactive_downloads(m_window->is_private());
+        break;
+    case PageDown:
+    case PageUp:
+    case HalfDown:
+    case HalfUp:
+    case Percent:
+        view().scroll_for_vim_navigation(command->action == PageDown ? 'f' : command->action == PageUp ? 'b'
+                : command->action == HalfDown                                                          ? 'd'
+                : command->action == HalfUp                                                            ? 'u'
+                                                                                                       : '%',
+            command->count);
+        break;
+    case BackTab:
+    case ForwardTab:
+        m_window->open_history_entry_in_new_tab(*this, command->action == BackTab ? -command->count : command->count, Web::HTML::ActivateTab::Yes);
+        break;
+    case BackWindow:
+    case ForwardWindow: {
+        auto items = view().session_history_traversal_items(command->action == BackWindow ? -1 : 1);
+        if (items.size() >= static_cast<size_t>(command->count))
+            view().open_url_in_new_window(items[command->count - 1].url, m_window->is_private());
+        break;
+    }
+    case Increment:
+    case Decrement: {
+        auto result = KeyboardBindings::numbered_url(QUrl(qstring_from_ak_string(url().serialize())), command->action == Increment ? command->count : -command->count);
+        if (result.isEmpty())
+            m_keyboard_status->setText(tr("No suitable number in the URL path"));
+        else
+            execute_keyboard_command("open " + QString::fromUtf8(result.toEncoded()));
+        break;
+    }
+    case NavigatePrev:
+    case NavigateNext:
+    case NavigatePrevTab:
+    case NavigateNextTab:
+        view().update_vim_link_hints(command->action == NavigatePrev ? '[' : command->action == NavigateNext ? ']'
+                : command->action == NavigatePrevTab                                                         ? '{'
+                                                                                                             : '}');
+        break;
+    case HintHover:
+    case HintInput:
+    case FirstInput:
+    case HintImage:
+    case HintImageTab:
+    case HintWindow:
+    case HintYank:
+    case HintOpen:
+    case HintOpenTab:
+    case HintDownload:
+    case HintRapid:
+    case HintRapidWindow:
+    case Hint:
+    case HintTab:
+    case HintBackground:
+        view().start_keyboard_hints(command->action);
+        break;
+    case Insert:
+        view().enter_keyboard_insert_mode();
+        break;
+    case Left:
+        view().scroll_for_vim_navigation('h', command->count);
+        break;
+    case Down:
+        view().scroll_for_vim_navigation('j', command->count);
+        break;
+    case Up:
+        view().scroll_for_vim_navigation('k', command->count);
+        break;
+    case Right:
+        view().scroll_for_vim_navigation('l', command->count);
+        break;
+    case Top:
+        view().scroll_for_vim_navigation('g');
+        break;
+    case Bottom:
+        view().scroll_for_vim_navigation('G');
+        break;
+    case Back:
+        view().traverse_the_history_by_delta(-command->count);
+        break;
+    case Forward:
+        view().traverse_the_history_by_delta(command->count);
+        break;
+    case Reload:
+        view().reload();
+        break;
+    case ReloadBypass:
+        view().reload(WebView::BypassCache::Yes);
+        break;
+    case Mute:
+        view().toggle_page_mute_state();
+        break;
+    case NextTab:
+        m_window->activate_tab((tab_index() + command->count) % m_window->tab_count());
+        break;
+    case PreviousTab:
+        m_window->activate_tab((tab_index() + m_window->tab_count() - command->count % m_window->tab_count()) % m_window->tab_count());
+        break;
+    case LastTab:
+        m_window->activate_last_tab();
+        break;
+    case Close:
+        m_window->request_to_close_tab(tab_index());
+        break;
+    case Undo:
+        Application::the().reopen_recently_closed_tab(m_window);
+        break;
+    case Find:
+    case FindReverse:
+        m_keyboard_reverse_search = command->action == FindReverse;
+        ensure_find_in_page().setProperty("keyboardReverse", m_keyboard_reverse_search);
+        show_find_in_page();
+        break;
+    case FindNext:
+    case FindPrevious:
+        if ((command->action == FindPrevious) != m_keyboard_reverse_search)
+            view().find_in_page_previous_match();
+        else
+            view().find_in_page_next_match();
+        break;
+    case Help:
+        show_keyboard_prompt("help ");
+        break;
+    case Prompt:
+        show_keyboard_prompt({});
+        break;
+    case Paste:
+    case PasteTab:
+    case PasteWindow: {
+        auto link = QUrl(QApplication::clipboard()->text().trimmed(), QUrl::StrictMode);
+        if (!link.isValid() || link.host().isEmpty() || (link.scheme() != "http" && link.scheme() != "https") || !link.userInfo().isEmpty()) {
+            m_keyboard_status->setText(tr("Copy a single HTTP(S) URL without credentials first"));
+            break;
+        }
+        auto target = ak_url_from_qurl(link);
+        if (!target.has_value())
+            break;
+        if (command->action == PasteWindow)
+            view().open_url_in_new_window(*target, m_window->is_private());
+        else if (command->action == PasteTab)
+            m_window->new_tab_from_url(*target, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
+        else
+            navigate(*target);
+        break;
+    }
+    case OpenWindow:
+    case Open:
+    case OpenBackground:
+    case OpenTab: {
+        if (command->argument.isEmpty()) {
+            show_keyboard_prompt(Application::the().keyboard_bindings().expand_alias(text.trimmed()) + " ");
+            break;
+        }
+        auto input = ak_string_from_qstring(command->argument);
+        auto destination = WebView::classify_user_input(input).url;
+        // Private DNS suffixes are absent from the public suffix list.
+        if (!destination.has_value()) {
+            QUrl local("https://" + command->argument, QUrl::StrictMode);
+            auto host = local.host();
+            if (local.isValid() && local.userInfo().isEmpty()
+                && (host.endsWith(".homelab") || host.endsWith(".lan") || host.endsWith(".home.arpa")))
+                destination = ak_url_from_qurl(local);
+        }
+        if (!destination.has_value()) {
+            if (auto const& engine = Application::settings().search_engine_settings().engine; engine.has_value())
+                destination = URL::Parser::basic_parse(engine->format_search_query_for_navigation(input));
+        }
+        if (!destination.has_value()) {
+            m_keyboard_status->setText(tr("Choose a provider with :search-engine or enter a URL"));
+            break;
+        }
+        if (command->action == OpenWindow)
+            view().open_url_in_new_window(*destination, m_window->is_private());
+        else if (command->action == OpenBackground)
+            m_window->create_deferred_tab(*destination, BrowserWindow::TabLocation::after_current_tab());
+        else if (command->action == OpenTab)
+            m_window->new_tab_from_url(*destination, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
+        else
+            navigate(*destination);
+        break;
+    }
+    case EditBackground:
+    case EditWindow:
+    case EditUrl:
+    case EditUrlTab: {
+        auto address = QUrl(qstring_from_ak_string(url().serialize())).adjusted(QUrl::RemoveUserInfo).toEncoded();
+        show_keyboard_prompt((command->action == EditBackground ? "open -b " : command->action == EditWindow ? "open -w "
+                                     : command->action == EditUrlTab                                         ? "open -t "
+                                                                                                             : "open ")
+            + QString::fromUtf8(address));
+        break;
+    }
+    case ParentUrl:
+    case ParentUrlTab: {
+        auto parent = KeyboardBindings::parent_url(QUrl(qstring_from_ak_string(url().serialize())));
+        if (parent.isEmpty()) {
+            m_keyboard_status->setText(tr("Parent navigation requires an HTTP(S) page"));
+            break;
+        }
+        execute_keyboard_command((command->action == ParentUrlTab ? "open -t " : "open ") + QString::fromUtf8(parent.toEncoded()));
+        break;
+    }
+    case ZoomIn:
+        for (int i = 0; i < qMin(command->count, 32); ++i)
+            view().zoom_in();
+        break;
+    case ZoomOut:
+        for (int i = 0; i < qMin(command->count, 32); ++i)
+            view().zoom_out();
+        break;
+    case ZoomReset:
+        view().reset_zoom();
+        break;
+    case ViewSource:
+        if (view().can_view_source())
+            view().view_source();
+        break;
+    case ToggleChrome:
+        m_window->tab_widget().toggle_keyboard_chrome();
+        break;
+    case ToggleTabs:
+        m_window->tab_widget().cycle_keyboard_tabs();
+        break;
+    case SaveClose:
+    case SaveQuit: {
+        auto* recovery = Application::the().keyboard_recovery();
+        if (!recovery || m_window->is_private() == WebView::IsPrivate::Yes) {
+            m_keyboard_status->setText(tr("Save and close requires a normal persistent profile"));
+            break;
+        }
+        auto urls = m_window->keyboard_session_urls();
+        if (command->action == SaveQuit) {
+            for (auto* widget : QApplication::topLevelWidgets()) {
+                auto* window = qobject_cast<BrowserWindow*>(widget);
+                if (window && window != m_window && window->isVisible())
+                    urls.append(window->keyboard_session_urls());
+            }
+        }
+        auto error = recovery->save_session("main", urls, true);
+        if (!error.isEmpty()) {
+            m_keyboard_status->setText(error);
+            break;
+        }
+        [[fallthrough]];
+    }
+    case CloseWindow:
+    case Quit:
+        if (command->action == Quit || command->action == SaveQuit)
+            Application::the().quit();
+        else
+            m_window->close();
+        break;
+    case TabFocus: {
+        if (command->argument == "last") {
+            m_window->activate_last_tab();
+            break;
+        }
+        bool ok = false;
+        int number = command->argument.toInt(&ok);
+        if (ok && number == -1)
+            number = m_window->tab_count();
+        if (ok && number >= 1 && number <= m_window->tab_count())
+            m_window->activate_tab(number - 1);
+        else
+            show_keyboard_prompt("tab " + command->argument);
+        break;
+    }
+    case TabMove: {
+        auto const& position = command->argument;
+        int index = tab_index();
+        if (position.isEmpty()) {
+            show_keyboard_prompt("tab-move ");
+            break;
+        }
+        if (position == "start")
+            index = 0;
+        else if (position == "end")
+            index = m_window->tab_count() - 1;
+        else if (position == "+")
+            ++index;
+        else if (position == "-")
+            --index;
+        else {
+            bool ok = false;
+            auto number = position.toInt(&ok);
+            if (!ok || number < 1 || number > m_window->tab_count()) {
+                m_keyboard_status->setText(tr("Use tab-move with a tab number, start, end, + or -"));
+                break;
+            }
+            index = number - 1;
+        }
+        m_window->move_tab(tab_index(), index);
+        break;
+    }
+    case Duplicate:
+        m_window->duplicate_tab(*this);
+        break;
+    case Pin:
+        if (is_pinned())
+            m_window->unpin_tab(*this);
+        else
+            m_window->pin_tab(*this);
+        break;
+    case Yank:
+    case YankTitle:
+    case YankDomain:
+    case YankPretty:
+    case YankMarkdown: {
+        auto page = QUrl(qstring_from_ak_string(url().serialize())).adjusted(QUrl::RemoveUserInfo);
+        auto value = QString::fromUtf8(page.toEncoded());
+        if (command->action == YankTitle)
+            value = title();
+        else if (command->action == YankDomain)
+            value = page.host();
+        else if (command->action == YankPretty)
+            value = page.toDisplayString();
+        else if (command->action == YankMarkdown)
+            value = "[" + title() + "](" + value + ")";
+        if (!value.isEmpty()) {
+            QApplication::clipboard()->setText(value);
+            m_keyboard_status->setText(tr("Copied"));
+        }
+        break;
+    }
+    case BookmarkAdd:
+        show_bookmark_popover();
+        break;
+    case BookmarkLoad:
+    case BookmarkTab:
+    case BookmarkWindow:
+        show_keyboard_prompt(command->action == BookmarkWindow ? "bookmark-load -w " : command->action == BookmarkTab ? "bookmark-load -t "
+                                                                                                                      : "bookmark-load ");
+        break;
+    case History:
+        navigate(URL::about_history());
+        break;
+    case Bookmarks:
+        navigate(URL::about_bookmarks());
+        break;
+    case Downloads:
+        navigate(URL::about_downloads());
+        break;
+    case Settings:
+        navigate(URL::about_settings());
+        break;
+    case QuickmarkWindow:
+    case Quickmark:
+    case QuickmarkTab: {
+        if (command->argument.isEmpty()) {
+            show_keyboard_prompt(command->action == QuickmarkWindow ? "quickmark-load -w " : command->action == QuickmarkTab ? "quickmark-load -t "
+                                                                                                                             : "quickmark-load ");
+            break;
+        }
+        auto target = KeyboardPalette::quickmarks().value(command->argument);
+        if (target.isEmpty())
+            m_keyboard_status->setText(tr("Unknown quickmark: %1").arg(command->argument));
+        else
+            execute_keyboard_command((command->action == QuickmarkWindow ? "open -w " : command->action == QuickmarkTab ? "open -t "
+                                                                                                                        : "open ")
+                + target);
+        break;
+    }
+    case QuickmarkAdd: {
+        auto separator = command->argument.indexOf(' ');
+        if (separator < 0) {
+            show_keyboard_prompt("quickmark-add " + command->argument + (command->argument.isEmpty() ? "" : " "));
+            break;
+        }
+        auto target = QUrl(command->argument.left(separator), QUrl::StrictMode);
+        m_keyboard_status->setText(KeyboardPalette::save_quickmark(command->argument.mid(separator).trimmed(), target));
+        break;
+    }
+    case QuickmarkSave:
+        if (command->argument.isEmpty())
+            show_keyboard_prompt("quickmark-save ");
+        else
+            m_keyboard_status->setText(KeyboardPalette::save_quickmark(command->argument, QUrl(qstring_from_ak_string(url().serialize()))));
+        break;
+    case SessionSave:
+    case SessionLoad: {
+        auto* recovery = Application::the().keyboard_recovery();
+        if (!recovery || m_window->is_private() == WebView::IsPrivate::Yes) {
+            m_keyboard_status->setText(tr("Named sessions require a normal persistent profile"));
+            break;
+        }
+        bool save = command->action == SessionSave;
+        auto name = command->argument;
+        bool replace = save && (name == "--force" || name.startsWith("--force "));
+        if (replace)
+            name = name.mid(7).trimmed();
+        if (name.isEmpty()) {
+            show_keyboard_prompt(save ? (replace ? "session-save --force " : "session-save ") : "session-load ");
+            break;
+        }
+        if (save) {
+            auto error = recovery->save_session(name, m_window->keyboard_session_urls(), replace);
+            m_keyboard_status->setText(error.isEmpty() ? tr("Saved session %1").arg(name) : error);
+            break;
+        }
+        auto urls = recovery->read_session(name);
+        if (urls.isEmpty()) {
+            m_keyboard_status->setText(tr("No saved tabs for session %1").arg(name));
+            break;
+        }
+        auto existing = m_window->keyboard_session_urls();
+        int opened = 0;
+        for (auto const& url : urls) {
+            if (existing.removeOne(url))
+                continue;
+            if (auto target = ak_url_from_qurl(url); target.has_value()) {
+                m_window->create_deferred_tab(target.release_value(), BrowserWindow::TabLocation::end());
+                ++opened;
+            }
+        }
+        m_keyboard_status->setText(tr("Opened %1 missing tabs from %2").arg(opened).arg(name));
+        break;
+    }
+    case VaultDesktop: {
+#ifdef Q_OS_MACOS
+        auto* launch = new QProcess(this);
+        connect(launch, &QProcess::finished, this, [this, launch](int code) {
+            if (code != 0)
+                m_keyboard_status->setText(tr("macOS could not open Bitwarden Desktop"));
+            launch->deleteLater();
+        });
+        connect(launch, &QProcess::errorOccurred, this, [this, launch](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart) {
+                m_keyboard_status->setText(tr("Could not start the macOS app launcher"));
+                launch->deleteLater();
+            }
+        });
+        launch->start("/usr/bin/open", { "-b", "com.bitwarden.desktop" });
+#endif
+        break;
+    }
+    case VaultSearch: {
+        auto lookup = KeyboardBindings::vault_lookup_url(QUrl(qstring_from_ak_string(url().serialize())));
+        if (lookup.isEmpty() || !QDesktopServices::openUrl(lookup))
+            m_keyboard_status->setText(tr("Could not open the vault lookup for this site"));
+        break;
+    }
+    case Userscript: {
+        if (command->argument.isEmpty()) {
+            show_keyboard_prompt("run ");
+            break;
+        }
+        auto directory = QFileInfo(Application::the().keyboard_config_path()).absoluteDir().filePath("userscripts");
+        run_keyboard_userscript(directory, command->argument, QUrl(qstring_from_ak_string(url().serialize())), *this,
+            [this](QString message) { m_keyboard_status->setText(message); });
+        break;
+    }
+    case Recover:
+        show_url_recovery();
+        break;
+    case PageTheme:
+    case SiteTheme: {
+        bool site = command->action == SiteTheme;
+        if (command->argument.isEmpty()) {
+            show_keyboard_prompt(site ? "site-theme " : "page-theme ");
+            break;
+        }
+        if (site && m_window->is_private() == WebView::IsPrivate::Yes) {
+            m_view->on_keyboard_status(tr("Site themes cannot be saved in private windows"));
+            break;
+        }
+        auto target = QUrl(qstring_from_ak_string(url().serialize()));
+        if (site && target.isEmpty())
+            break;
+        auto error = KeyboardPageStyle::save(Application::the().keyboard_config_path(), command->argument, site ? target : QUrl {});
+        if (error.isEmpty()) {
+            for (auto* widget : QApplication::topLevelWidgets()) {
+                if (auto* browser = qobject_cast<BrowserWindow*>(widget))
+                    browser->for_each_tab([](Tab& tab) { tab.apply_page_theme(QUrl(qstring_from_ak_string(tab.url().serialize()))); });
+            }
+        }
+        m_view->on_keyboard_status(error.isEmpty() ? (site ? tr("Site theme · %1") : tr("Page theme · %1")).arg(command->argument) : error);
+        break;
+    }
+    case ReloadConfig: {
+        if (command->argument == "omnibar") {
+            show_keyboard_prompt("omnibar ");
+            break;
+        }
+        auto error = command->argument.isEmpty() ? Application::the().reload_keyboard_bindings() : QString {};
+        if (error.isEmpty())
+            error = Theme::load_keyboard_theme(Application::the().keyboard_config_path(), command->argument);
+        if (error.isEmpty()) {
+            if (command->argument.isEmpty())
+                error = KeyboardPageStyle::load(Application::the().keyboard_config_path());
+            Theme::notify_widgets_of_palette_change();
+            for (auto* widget : QApplication::topLevelWidgets()) {
+                if (auto* browser = qobject_cast<BrowserWindow*>(widget)) {
+                    browser->tab_widget().update_tab_layout();
+                    browser->for_each_tab([](Tab& tab) {
+                        if (tab.m_keyboard_status) {
+                            tab.apply_page_theme(QUrl(qstring_from_ak_string(tab.url().serialize())));
+                            Theme::style_keyboard_status(*tab.m_keyboard_status);
+                            Theme::style_keyboard_status(*tab.m_keyboard_origin);
+                            static_cast<KeyboardPalette*>(tab.m_keyboard_prompt)->update_style();
+                        }
+                    });
+                }
+            }
+        }
+        auto message = command->argument.isEmpty() ? tr("Bindings and theme reloaded") : tr("Theme · %1").arg(command->argument);
+        if (command->argument.startsWith("omnibar "))
+            message = tr("NORMAL");
+        m_view->on_keyboard_status(error.isEmpty() ? message : error);
+        break;
+    }
+    }
+}
+
 void Tab::initialize(Optional<u64> hub_view_id)
 {
     auto* tab_layout = static_cast<QBoxLayout*>(layout());
@@ -191,7 +1093,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_page_dialogs->page_icon = [this] { return favicon_on_panel(); };
 
     m_page_prompts = make<PagePrompts>(*this, *m_view, [this](Popover& popover) {
-        move_popover_below(popover, site_settings_anchor(), PopoverAlignment::Leading);
+        position_toolbar_popover(popover, site_settings_anchor(), m_keyboard_origin, PopoverAlignment::Leading);
     });
 
     // The window's toolbar holds the address field while it shows this tab.
@@ -206,7 +1108,17 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_hover_label->setContentsMargins(4, 2, 4, 2);
     m_hover_label->setAutoFillBackground(true);
 
-    tab_layout->addWidget(m_view);
+    // The page takes the spare height. The status line and palette use only their requested height.
+    if (Application::browser_options().vim_navigation) {
+        auto* splitter = new QSplitter(this);
+        splitter->setObjectName("keyboardPageSplit");
+        splitter->setChildrenCollapsible(false);
+        splitter->addWidget(m_view);
+        tab_layout->addWidget(splitter, 1);
+        initialize_keyboard_controls(*tab_layout);
+    } else {
+        tab_layout->addWidget(m_view, 1);
+    }
 
     // NB: A page can block many requests in a burst while it loads, so the open popover catches up with them at most
     //     ten times a second rather than for each one.
@@ -353,7 +1265,21 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
     set_loading(view().is_loading());
 
+    auto dialogs_finished = AK::move(view().on_load_finish);
+    view().on_load_finish = [this, dialogs_finished = AK::move(dialogs_finished)](auto const& url) {
+        if (dialogs_finished)
+            dialogs_finished(url);
+        if (m_keyboard_inspector)
+            m_keyboard_inspector->refresh();
+    };
+
     view().on_top_level_navigation_commit = [this](bool commits_load) {
+        if (m_keyboard_inspector)
+            m_keyboard_inspector->navigation_started();
+        m_dark_canvas = false;
+        apply_page_theme(QUrl(qstring_from_ak_string(url().serialize())), true);
+        view().reset_document_keyboard_mode();
+        m_keyboard_last_command.clear();
         m_is_waiting_for_response = false;
         if (auto offer = m_host_lookup.did_commit(commits_load); offer.has_value())
             show_host_suggestion(*offer);
@@ -364,6 +1290,17 @@ void Tab::initialize(Optional<u64> hub_view_id)
         if (m_host_lookup.committed())
             dismiss_host_suggestion();
         m_location_edit->set_url(url);
+        if (m_keyboard_origin) {
+            auto address = QUrl(qstring_from_ak_string(url.serialize()));
+            apply_page_theme(address);
+            auto origin = address.scheme() + ":";
+            if (!address.host().isEmpty())
+                origin += "//" + address.adjusted(QUrl::RemoveUserInfo).authority(QUrl::FullyEncoded);
+            if (m_window->is_private() == WebView::IsPrivate::Yes)
+                origin.prepend(tr("PRIVATE  "));
+            m_keyboard_origin->setText(origin);
+            m_keyboard_origin->setToolTip(origin);
+        }
     };
 
     m_location_edit->on_navigation = [this](auto input, auto fallback_url, auto destination_kind) {
@@ -702,6 +1639,12 @@ void Tab::focus_location_editor(FocusRingTransition focus_ring_transition)
 {
     if (!is_loaded())
         return;
+    if (m_keyboard_prompt && m_window->tab_widget().minimal_chrome()) {
+        auto address = url_is_hidden() ? QByteArray {} : QUrl(qstring_from_ak_string(url().serialize())).adjusted(QUrl::RemoveUserInfo).toEncoded();
+        show_keyboard_prompt("open " + QString::fromUtf8(address));
+        m_keyboard_prompt->setSelection(5, address.size());
+        return;
+    }
 
 #if defined(AK_OS_MACOS)
     make_appkit_window_first_responder(*m_location_edit);
@@ -986,6 +1929,8 @@ void Tab::resizeEvent(QResizeEvent* event)
 void Tab::hideEvent(QHideEvent* event)
 {
     QWidget::hideEvent(event);
+    if (m_keyboard_inspector && m_keyboard_inspector->isWindow())
+        m_keyboard_inspector->close();
     if (!is_loaded())
         return;
 
@@ -996,6 +1941,8 @@ void Tab::hideEvent(QHideEvent* event)
 void Tab::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
+    if (m_keyboard_inspector && !m_keyboard_inspector->isHidden())
+        m_keyboard_inspector->refresh();
     if (m_page_prompts)
         m_page_prompts->host_visibility_changed();
 }
@@ -1114,6 +2061,12 @@ bool Tab::event(QEvent* event)
 
 bool Tab::eventFilter(QObject* watched, QEvent* event)
 {
+    if (m_bookmark_popover && watched == m_bookmark_popover) {
+        if (event->type() == QEvent::Show)
+            view().set_vim_editing_popup(m_bookmark_popover);
+        else if (event->type() == QEvent::Hide)
+            view().set_vim_editing_popup(nullptr);
+    }
     // NB: The hover text lets the pointer through, so it moves aside when the pointer comes near it.
     if (watched == m_view && event->type() == QEvent::MouseMove && !m_hover_text.isEmpty()
         && hover_text_belongs_on_right(static_cast<QMouseEvent*>(event)->position().toPoint()) != m_hover_text_is_on_right)
@@ -1173,9 +2126,9 @@ void Tab::show_zoom_popover(QAction& zoom_level)
     popover.setStyleSheet(ChromeStyle::zoom_popover_style_sheet(Theme::chrome_palette(*this)));
     popover.adjustSize();
     // The panel hangs from the address field, lined up with its right edge.
-    move_popover_below(popover, *m_location_edit);
+    position_toolbar_popover(popover, *m_location_edit, m_keyboard_origin);
     popover.show();
-    move_popover_below(popover, *m_location_edit);
+    position_toolbar_popover(popover, *m_location_edit, m_keyboard_origin);
 }
 
 void Tab::show_bookmark_popover()
@@ -1203,6 +2156,7 @@ void Tab::show_bookmark_popover()
 
     if (!m_bookmark_popover) {
         m_bookmark_popover = new BookmarkPopover(this);
+        m_bookmark_popover->installEventFilter(this);
         m_bookmark_popover->on_remove = [this](Function<void()> const& remove) {
             m_location_edit->animate_trailing_action_change(LocationEdit::TrailingActionMotion::Fade, remove);
         };
@@ -1211,9 +2165,9 @@ void Tab::show_bookmark_popover()
     m_bookmark_popover->update_chrome_style(palette());
     m_bookmark_popover->set_bookmark(bookmark->id, just_added);
     auto& anchor = m_location_edit->trailing_action_button();
-    move_popover_below(*m_bookmark_popover, anchor);
+    position_toolbar_popover(*m_bookmark_popover, anchor, m_keyboard_origin);
     m_bookmark_popover->show();
-    move_popover_below(*m_bookmark_popover, anchor);
+    position_toolbar_popover(*m_bookmark_popover, anchor, m_keyboard_origin);
 }
 
 void Tab::close_popovers()
@@ -1290,9 +2244,9 @@ void Tab::show_site_settings_popover()
             .permissions = view().site_permission_rows(),
         });
     }
-    move_popover_below(*m_site_settings_popover, site_settings_anchor(), PopoverAlignment::Leading);
+    position_toolbar_popover(*m_site_settings_popover, site_settings_anchor(), m_keyboard_origin, PopoverAlignment::Leading);
     m_site_settings_popover->show();
-    move_popover_below(*m_site_settings_popover, site_settings_anchor(), PopoverAlignment::Leading);
+    position_toolbar_popover(*m_site_settings_popover, site_settings_anchor(), m_keyboard_origin, PopoverAlignment::Leading);
     m_site_settings_popover->raise();
 }
 

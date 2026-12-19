@@ -1173,6 +1173,12 @@ private:
         case QEvent::Hide:
         case QEvent::ZOrderChange:
         case QEvent::PaletteChange:
+            // Qt finishes stacking the native editor after Show is delivered. Reattach
+            // the material underneath once that stack is final, even without a resize.
+#if defined(AK_OS_MACOS)
+            if (event->type() == QEvent::Show && m_surface && m_surface->property("quteladyGlass").toBool())
+                QTimer::singleShot(0, this, [this] { follow_surface(); });
+#endif
             follow_surface();
             break;
         case QEvent::ParentChange:
