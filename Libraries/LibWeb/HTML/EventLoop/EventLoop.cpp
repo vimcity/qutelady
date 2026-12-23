@@ -622,7 +622,7 @@ void EventLoop::process_input_events() const
                         GC::Root<DOM::Node> editor;
                         if (key_event.vim_blur_editor_on_unhandled_escape && key_event.key == UIEvents::KeyCode::Key_Escape) {
                             if (auto focused_navigable = page.hosted_focused_navigable()) {
-                                if (auto document = focused_navigable->active_document(); document && document->active_input_events_target()) {
+                                if (auto document = focused_navigable->active_document(); document && DOM::RustFFI::rust_html_active_input_events_target(document.ptr(), nullptr)) {
                                     if (auto focused = document->focused_area())
                                         editor = GC::make_root(*focused);
                                 }
