@@ -3131,8 +3131,9 @@ void ConnectionFromClient::request_internal_page_info(Web::PageId page_id, WebVi
 
     if (has_flag(type, WebView::PageInfoType::StyleSheets)) {
         if (auto doc = page->page().local_traversable()->active_document()) {
-            for (auto& sheet : doc->style_scope().style_sheets())
+            doc->style_scope().for_each_css_style_sheet([&](auto& sheet) {
                 Web::dump_sheet(builder, sheet);
+            });
         }
     }
 
