@@ -10,7 +10,7 @@
   "fork": {
     "remote": "qutelady",
     "push_url": "git@github.com:vimcity/qutelady.git",
-    "source_branch": "keyboard/2026.52.0-session-fixes",
+    "source_branch": "keyboard/2026.52.0",
     "patch_base": "2026.52.0",
     "patch_strategy": "linear cherry-pick series using task candidate"
   },

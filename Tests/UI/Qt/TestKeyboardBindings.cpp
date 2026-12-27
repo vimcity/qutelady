@@ -106,6 +106,10 @@ TEST_CASE(keyboard_bindings_reload_atomically)
     EXPECT(bindings.match("T", prefix) == "tab");
     EXPECT(bindings.match(",bh", prefix) == "back -t");
     EXPECT(bindings.match(",bl", prefix) == "forward -t");
+    EXPECT(bindings.match(",P", prefix).isEmpty());
+    EXPECT(bindings.match(",p", prefix).isEmpty());
+    EXPECT(!Ladybird::KeyboardBindings::parse("vault-search").has_value());
+    EXPECT(!Ladybird::KeyboardBindings::parse("vault-search-touch").has_value());
     auto cmd = Ladybird::KeyboardBindings::parse("open -t https://example.test/a?q=one;;two#three");
     VERIFY(cmd.has_value());
     EXPECT(cmd->action == Ladybird::KeyboardAction::OpenTab);

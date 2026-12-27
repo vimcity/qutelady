@@ -5,6 +5,14 @@ Use the global `patch-fork` Pi skill with the project adapters in
 remains `Meta/keyboard-release.py`, `Meta/keyboard-local.py`, and the Taskfile;
 the skill composes these rather than replacing them.
 
+## Accepted source
+
+The maintained branch is `keyboard/2026.52.0`, based on upstream `2026.52.0`.
+Use the checkout at `~/Projects/ladybird.keyboard-2026.52.0-session-fixes` for
+ongoing work; the older `ladybird-keyboard` checkout is retained for rollback,
+not installation or new development. The directory name is historical and does
+not determine the release. Verify the branch and `patch-fork.json` before building.
+
 ## Operations
 
 - `check`: `task check` for official releases; `task drift` for a forecast against master. Both analyze committed patches, not uncommitted edits. Drift exit 1 can mean predicted conflicts; inspect the output.

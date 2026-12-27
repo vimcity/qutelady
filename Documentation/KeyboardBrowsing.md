@@ -250,7 +250,7 @@ The [YouTube filter list](Examples/youtube-declutter.txt) works in Ladybird's bu
 
 ## Extensions and vault shortcuts
 
-Open `:open about:extensions` to review installed extensions. Press `,c` to reveal the toolbar and its extensions menu. The local Bitwarden shortcuts open Desktop (`,B`) or send the hostname to the launcher (`,P`). Neither shortcut unlocks the vault, fills a field or performs WebAuthn. The experimental launcher Touch ID command was retired. Remove any old `vault-search-touch` override from keyboard.json before reloading a migrated profile.
+Open `:open about:extensions` to install and review extensions. Press `,c` to reveal the toolbar and its extensions menu. Bitwarden autofill is provided by the installed extension; `,B` only opens Bitwarden Desktop. The Raycast search and Touch ID commands were retired. Remove any old `vault-search` or `vault-search-touch` overrides from keyboard.json before reloading a migrated profile.
 
 ## External userscripts
 
@@ -260,7 +260,7 @@ Place an executable you trust in `userscripts/` beside `keyboard.json`, and ente
 
 1. On Linux run `task check` manually. On macOS run `task watch` once for daily release checks at login and every 24 hours. The per-user LaunchAgent runs a snapshot of the checker with Python in isolated mode. It compares Git tags and requests a macOS notification on a new release. It never fetches source, builds, or installs. Use `task status` to see the last result, `task check` for a fresh check and `task unwatch` to disable. Run `task watch` again after changing the checker or moving to another checkout (stop the old one first).
 2. Run `task drift` for an optional early warning. It fetches upstream master into a dedicated Git ref and tests the committed patch delta with Git merge-tree. Exit 1 flags predicted conflicts. It leaves your working tree alone. A clean result still needs a build.
-3. Review the release tag and changes. Commit local work, then run `task candidate TAG=2026.51.1` with the desired tag. This replays the linear patch series in a sibling worktree, builds with two jobs, and runs keyboard, hint and filter tests. The candidate shares build dependencies with the main checkout. A worktree does not sandbox build scripts.
+3. Review the release tag and changes. Commit local work, then run `task candidate TAG=2026.52.0` with the desired tag. This replays the linear patch series in a sibling worktree, builds with two jobs, and runs keyboard, hint and filter tests. The candidate shares build dependencies with the main checkout. A worktree does not sandbox build scripts.
 4. If cherry-picking stops, inspect `git status` in the candidate. Preserve upstream behavior, adapt or drop obsolete patches, then use `git cherry-pick --continue` and run `task test` there. Give special attention to Hub IPC signatures, renderer callbacks, input focus and profile separation. Review the range-diff and test with a temporary profile before promotion.
 5. Keep the old branch for rollback. In the accepted candidate, create a named branch for the new release, quit the old app and run `task install`. Use this checkout for future changes and move the release monitor to it. No background job promotes candidates.
 
