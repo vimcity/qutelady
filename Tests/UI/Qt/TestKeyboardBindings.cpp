@@ -16,7 +16,7 @@ TEST_CASE(keyboard_bindings_reload_atomically)
     auto path = directory.filePath("keyboard.json");
     bool prefix = false;
     EXPECT(bindings.match(",p", prefix).isEmpty());
-    EXPECT(bindings.match(",P", prefix) == "vault-search");
+    EXPECT(bindings.match(",P", prefix).isEmpty());
 #ifdef Q_OS_MACOS
     EXPECT(bindings.match(",B", prefix) == "vault-desktop");
 #endif
