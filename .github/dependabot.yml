@@ -1,16 +1,4 @@
-# Set update schedule for GitHub Actions
+# Inherited dependencies are updated through reviewed upstream Ladybird upgrades.
+# GitHub security alerts remain enabled independently of version-update PRs.
 version: 2
-
-updates:
-  - package-ecosystem: "github-actions"
-    directories:
-      - "/"
-      - "/.github/actions/*"
-    schedule:
-      # Check for updates to GitHub Actions every week
-      interval: "weekly"
-    commit-message:
-      prefix: "CI:"
-    groups:
-      actions:
-        group-by: dependency-name
+updates: []
