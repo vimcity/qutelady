@@ -575,9 +575,10 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     QObject::connect(&block_server, &QTcpServer::newConnection, &block_server, [&] {
         while (auto* socket = block_server.nextPendingConnection()) {
             QObject::connect(socket, &QTcpSocket::readyRead, &block_server, [socket, &block_page_requests] {
-                socket->readAll();
-                ++block_page_requests;
-                socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<title>Session allowed</title>");
+                auto request = socket->readAll();
+                if (request.startsWith("GET / HTTP/"))
+                    ++block_page_requests;
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n<title>Session allowed</title>");
                 socket->disconnectFromHost();
             });
         }
@@ -592,11 +593,29 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         warnln("requests {} title {} url {}", block_page_requests, ak_string_from_qstring(first->title()), first->url().serialize());
         return Error::from_string_literal("Session unblock did not allow an actual blocked page after reload");
     }
+    auto restarted_settings = WebView::Settings::create_from_json(settings.serialize_json());
+    if (!restarted_settings.effective_custom_content_blocker_filters().contains("||127.0.0.1^$document"sv))
+        return Error::from_string_literal("Serialized settings retained the session allowance across restart");
+    auto translation_prefers_higher_quality = settings.translation_prefers_higher_quality();
+    // The settings update and subsequent reload reach the Hub in order on the same connection.
+    settings.set_translation_prefers_higher_quality(!translation_prefers_higher_quality);
+    auto requests_before_settings_reload = block_page_requests;
+    first->view().reload();
+    if (!QTest::qWaitFor([&] { return block_page_requests > requests_before_settings_reload && first->title() == "Session allowed" && !first->is_loading(); }, 10000))
+        return Error::from_string_literal("Unrelated settings change revoked the session allowance");
+    command("block-site 127.0.0.1");
+    auto requests_before_reblock = block_page_requests;
+    first->view().reload();
+    if (!QTest::qWaitFor([&] { return first->title().startsWith("Can’t reach 127.0.0.1") && !first->is_loading(); }, 10000) || block_page_requests != requests_before_reblock) {
+        warnln("requests before reblock {} after {} title {}", requests_before_reblock, block_page_requests, ak_string_from_qstring(first->title()));
+        return Error::from_string_literal("Reblocking after an unrelated settings change did not block actual navigation");
+    }
+    settings.set_translation_prefers_higher_quality(translation_prefers_higher_quality);
     settings.set_custom_content_blocker_filters("! Keep this rule\nexample.test##.banner\n"_string);
     first->view().load(*ak_url_from_qurl(QUrl::fromLocalFile(fixture.filePath("form.html"))));
     if (!ready("Form"))
         return Error::from_string_literal("Could not restore fixture after session unblock");
-    outln("PASS real document navigation blocked then allowed by session unblock and reload");
+    outln("PASS session unblock survives unrelated settings changes and reblocking blocks real navigation");
     command("search-engine duckduckgo");
     command("search-engine missing-provider");
     if (!settings.search_engine_settings().engine.has_value() || settings.search_engine_settings().engine->name != "DuckDuckGo"sv)

@@ -277,7 +277,6 @@ struct WEBVIEW_API SettingsData {
     HashTable<String> m_content_blocker_disabled_sites;
     Vector<ContentBlockerList> m_content_blocker_lists;
     String m_custom_content_blocker_filters;
-    HashTable<String> m_session_disabled_custom_content_blocker_filters;
 
     DNSSettings m_dns_settings { SystemDNS() };
     bool m_dns_settings_are_automatic { false };
@@ -478,6 +477,9 @@ private:
 
     HashMap<String, bool> m_private_force_dark_per_host;
     HashMap<String, double> m_private_zoom_per_host;
+
+    // Session allowances survive replacement of persisted settings, but are never serialized.
+    HashTable<String> m_session_disabled_custom_content_blocker_filters;
 
     Vector<SettingsObserver&> m_observers;
 };
