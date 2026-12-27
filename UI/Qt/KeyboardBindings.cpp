@@ -10,7 +10,6 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QTemporaryFile>
-#include <QUrlQuery>
 #include <UI/Qt/KeyboardPageStyle.h>
 #include <UI/Qt/KeyboardBindings.h>
 #include <algorithm>
@@ -126,8 +125,6 @@ static constexpr CommandDefinition commands[] = {
 #ifdef Q_OS_MACOS
     { "vault-desktop", KeyboardAction::VaultDesktop, ",B" },
 #endif
-    { "vault-search", KeyboardAction::VaultSearch, ",P" },
-    { "vault-search-touch", KeyboardAction::VaultSearchTouch, ",p" },
     { "recover", KeyboardAction::Recover, ",R" },
     { "tab", KeyboardAction::TabFocus, "T" },
     { "tab-move", KeyboardAction::TabMove, "gm" },
@@ -466,17 +463,6 @@ QUrl KeyboardBindings::parent_url(QUrl const& page)
     path.truncate(path.lastIndexOf('/') + 1);
     parent.setPath(path.isEmpty() ? "/" : path, QUrl::StrictMode);
     return parent;
-}
-
-QUrl KeyboardBindings::vault_lookup_url(QUrl const& page, bool touch)
-{
-    if ((page.scheme() != "http" && page.scheme() != "https") || page.host().isEmpty())
-        return {};
-    QUrl result(touch ? "raycast://extensions/jomifepe/bitwarden/search-touch-id" : "raycast://extensions/jomifepe/bitwarden/search");
-    QUrlQuery query;
-    query.addQueryItem("fallbackText", page.host());
-    result.setQuery(query);
-    return result;
 }
 
 QString KeyboardBindings::key_text(QKeyEvent const& event)
