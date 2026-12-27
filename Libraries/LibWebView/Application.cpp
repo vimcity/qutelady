@@ -924,7 +924,7 @@ void Application::rebuild_content_blocker_list_paths()
 
 ErrorOr<bool> Application::load_content_blocker_lists()
 {
-    auto custom_filters = m_settings->custom_content_blocker_filters();
+    auto custom_filters = m_settings->effective_custom_content_blocker_filters();
     if (m_browser_options.content_blocker_list_paths.is_empty() && custom_filters.is_empty()) {
         if (m_content_blocker_list_buffer.has_value() && m_content_blocker_list_buffer->size() == 0)
             return false;

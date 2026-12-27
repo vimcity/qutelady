@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "project": "qutelady",
+  "upstream": {
+    "remote": "origin",
+    "url": "ssh://git@github.com/LadybirdBrowser/ladybird.git",
+    "release_policy": "Official YYYY.WEEK.PATCH tags verified against https://github.com/LadybirdBrowser/ladybird.git by Meta/keyboard-release.py; master is drift-only",
+    "development_ref": "refs/heads/master"
+  },
+  "fork": {
+    "remote": "qutelady",
+    "push_url": "git@github.com:vimcity/qutelady.git",
+    "source_branch": "keyboard/2026.50.1",
+    "patch_base": "2026.50.1",
+    "patch_strategy": "linear cherry-pick series using task candidate"
+  },
+  "documentation": ["AGENTS.md", "Documentation/KeyboardBrowsing.md", "Documentation/PatchFork.md"],
+  "commands": {
+    "check": "task check",
+    "drift": "task drift",
+    "candidate": "task candidate TAG=<verified-official-tag>",
+    "build": "task build",
+    "test": "task test",
+    "install": "task install"
+  },
+  "retained_behaviors": [
+    {
+      "intent": "Keyboard browsing, command palette, focus, hints, tabs and session recovery",
+      "verification": "task test with disposable profiles and hidden windows; see Documentation/KeyboardBrowsing.md"
+    },
+    {
+      "intent": "Saved site blocks apply at launch; unblock-site permits only the current session and reaches the enforcing Hub process",
+      "verification": "task test includes real loopback navigation blocked then allowed after session unblock and reload; verify startup reblocking separately if not covered by automation"
+    },
+    {
+      "intent": "Separate local.LadybirdKeyboard identity and profile; no upstream Sparkle feed; signed installation and rollback",
+      "verification": "Review packaging and task install checks; installation is a separately approved action, never a scheduled candidate side effect"
+    }
+  ],
+  "policy": {
+    "unattended_operations": ["check"],
+    "candidate_requires_clean_source": true,
+    "publish_requires_approval": true,
+    "promote_requires_approval": true,
+    "foreground_ui_requires_coordination": true
+  }
+}

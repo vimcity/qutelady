@@ -1098,6 +1098,11 @@ Messages::HubServer::ViewPageDescriptionResponse ConnectionFromUI::view_page_des
     return { move(page.url), move(page.user_agent), page.viewport_size, page.device_pixel_ratio, page.zoom_level };
 }
 
+void ConnectionFromUI::set_session_content_blocker_filter_disabled(String filter, bool disabled)
+{
+    Application::settings().set_custom_content_blocker_filter_disabled_for_session(move(filter), disabled);
+}
+
 void ConnectionFromUI::update_settings(u64 change_id, ByteString changes_json)
 {
     auto changes = JsonValue::from_string(changes_json);

@@ -243,7 +243,7 @@ Set `"suggestions.host":"search.example"` at the top level of keyboard.json to l
 
 Enable content blocking in `:open about:settings#blocking`. Choose EasyList and update enabled lists for general ad filtering. To avoid visiting YouTube, run `:block-site youtube.com` and `:block-site youtu.be` separately. A domain rule covers top-level document loads for that domain and subdomains. Existing pages stay open. Native site exceptions and disabling content blocking can bypass a rule. These are browsing preferences, not access controls.
 
-Use `:unblock-site` to list keyboard-added rules or `:unblock-site youtube.com` to remove one. The commands use marked pairs of lines in Ladybird’s custom filters and preserve unrelated rules. Edit them in a normal window. Regular bookmarks (`M`, `gb`) use Ladybird’s bookmark store. Quickmarks (`m`, `b`) are named shortcuts in the profile’s `quickmarks` file.
+Use `:unblock-site` to list saved site blocks or `:unblock-site youtube.com` to allow one until you quit the browser. Saved rules remain intact and apply again on the next launch. Reload the page after allowing a site. `:block-site youtube.com` restores its block immediately for subsequent loads. The commands use marked pairs of lines in Ladybird’s custom filters and preserve unrelated rules. Edit them in a normal window. Regular bookmarks (`M`, `gb`) use Ladybird’s bookmark store. Quickmarks (`m`, `b`) are named shortcuts in the profile’s `quickmarks` file.
 
 ## YouTube declutter
 

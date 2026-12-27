@@ -263,6 +263,7 @@ struct WEBVIEW_API SettingsData {
     HashTable<String> m_content_blocker_disabled_sites;
     Vector<ContentBlockerList> m_content_blocker_lists;
     String m_custom_content_blocker_filters;
+    HashTable<String> m_session_disabled_custom_content_blocker_filters;
 
     DNSSettings m_dns_settings { SystemDNS() };
 
@@ -395,6 +396,9 @@ public:
     bool remove_content_blocker_list(StringView identifier);
     String const& custom_content_blocker_filters() const { return m_custom_content_blocker_filters; }
     void set_custom_content_blocker_filters(String);
+    String effective_custom_content_blocker_filters() const;
+    bool custom_content_blocker_filter_disabled_for_session(String const& filter) const { return m_session_disabled_custom_content_blocker_filters.contains(filter); }
+    void set_custom_content_blocker_filter_disabled_for_session(String filter, bool disabled);
 
     static DNSSettings parse_dns_settings(JsonValue const&);
     DNSSettings const& dns_settings() const { return m_dns_settings; }
