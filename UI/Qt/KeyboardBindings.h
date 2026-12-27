@@ -130,7 +130,6 @@ enum class KeyboardAction {
     SiteTheme,
     ReloadConfig,
     Userscript,
-    VaultSearch,
     VaultDesktop,
     Recover,
     TabFocus,
@@ -174,7 +173,6 @@ public:
     QStringList keys_for(QString const& command) const { return m_bindings.keys(command); }
     static QUrl numbered_url(QUrl const&, int delta);
     static QUrl parent_url(QUrl const&);
-    static QUrl vault_lookup_url(QUrl const& page);
 
 private:
     QString m_suggestions_host;

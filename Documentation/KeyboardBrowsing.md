@@ -23,7 +23,7 @@ Type `:help` and press Enter to search your active shortcuts by key or action. [
 | `b`, `B` or `,m`, `,M` | Find a named quickmark and open it here or in a new tab |
 | `,t1` … `,t9`, `,ts`, `,te`, `,tk`, `,tl` | Move the tab to a numbered position, start, end, left or right |
 | `yy` | Copy the current page URL |
-| `,B` | Open Bitwarden Desktop on macOS. Unlock there and use the vault directly |
+| `,B` | Open Bitwarden Desktop on macOS. This is a desktop-app shortcut, not browser-extension support. |
 | `/`, `?`, `n`, `N` | Search forward or backward, then repeat or reverse the direction |
 | `M`, `gb`, `gB`, `wB` | Bookmark, browse bookmarks here, in a tab or in a window |
 | `gi`, `;t`, `;y`, `;o`, `;O`, `;r` | First visible input, input hints, copy link, edit link here or in a tab, rapidly open background links |
@@ -33,7 +33,6 @@ Type `:help` and press Enter to search your active shortcuts by key or action. [
 | Ctrl-V, Shift-Escape | Enter or leave passthrough mode |
 | `ss`, `sl`, `sk` | Prompt for a setting, temporary setting or key binding. With a leading colon, `:ss` and `:sl` remain session commands |
 | `,r` | Reload bindings for every tab in this profile |
-| `,P` | Send the current hostname to the installed Raycast-compatible Bitwarden search command. The launcher handles vault access. |
 
 ## Everyday navigation
 

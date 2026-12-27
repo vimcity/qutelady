@@ -990,12 +990,6 @@ void Tab::execute_keyboard_command(QString const& text)
 #endif
         break;
     }
-    case VaultSearch: {
-        auto lookup = KeyboardBindings::vault_lookup_url(QUrl(qstring_from_ak_string(url().serialize())));
-        if (lookup.isEmpty() || !QDesktopServices::openUrl(lookup))
-            m_keyboard_status->setText(tr("Could not open the vault lookup for this site"));
-        break;
-    }
     case Userscript: {
         if (command->argument.isEmpty()) {
             show_keyboard_prompt("run ");
@@ -1260,6 +1254,11 @@ void Tab::initialize(Optional<u64> hub_view_id)
     view().on_load_start = [this] {
         m_window->on_tab_load_start(*this);
     };
+    WebView::ViewImplementation::NavigationListener page_theme_listener;
+    page_theme_listener.on_load_start = [this](URL::URL const& target) {
+        apply_page_theme(QUrl(qstring_from_ak_string(target.serialize())));
+    };
+    view().add_navigation_listener(AK::move(page_theme_listener));
     view().on_load_from_user_input = [this] {
         m_window->on_tab_navigated_by_user(*this);
     };

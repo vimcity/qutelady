@@ -106,10 +106,6 @@ TEST_CASE(keyboard_bindings_reload_atomically)
     EXPECT(bindings.match("T", prefix) == "tab");
     EXPECT(bindings.match(",bh", prefix) == "back -t");
     EXPECT(bindings.match(",bl", prefix) == "forward -t");
-    auto lookup = Ladybird::KeyboardBindings::vault_lookup_url(QUrl("https://user:secret@example.test:8443/login?token=value#fragment"));
-    EXPECT(lookup.toEncoded() == "raycast://extensions/jomifepe/bitwarden/search?fallbackText=example.test");
-    EXPECT(Ladybird::KeyboardBindings::vault_lookup_url(QUrl("about:settings")).isEmpty());
-
     auto cmd = Ladybird::KeyboardBindings::parse("open -t https://example.test/a?q=one;;two#three");
     VERIFY(cmd.has_value());
     EXPECT(cmd->action == Ladybird::KeyboardAction::OpenTab);
