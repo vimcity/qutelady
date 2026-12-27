@@ -1605,15 +1605,19 @@ void TabBar::paintEvent(QPaintEvent*)
             if (indicator && indicator->isVisible())
                 contents_rect.setRight(min(contents_rect.right(), indicator->geometry().left() - TAB_CONTENT_BUTTON_GAP));
         }
-        // NB: A horizontal tab keeps its close button's slot whether the button shows or not, so that the title ends at
-        //     the same place either way.
+        // Choose the plain minimal tab's title layout before subtracting its hover-only close slot, so hovering
+        // changes only the title's trailing clip. Narrow tabs and tabs with media keep the slot and their layout.
+        auto hover_only_close_slot = !is_vertical && m_tab_widget && m_tab_widget->minimal_chrome()
+            && !tab_audio_button(index) && capture_indicator_count(index) == 0
+            && contents_rect.width() >= HORIZONTAL_TAB_MIN_CONTENT_WIDTH_FOR_TITLE;
         if (auto* right_button = tab_close_button(index)) {
-            auto keeps_slot = !is_vertical && horizontal_tab_has_room_for_favicon_before(right_button->x(), contents_rect.left());
+            auto keeps_slot = !is_vertical && !hover_only_close_slot
+                && horizontal_tab_has_room_for_favicon_before(right_button->x(), contents_rect.left());
             if (right_button->isVisible() || keeps_slot)
                 contents_rect.setRight(min(contents_rect.right(), right_button->geometry().left() - TAB_CONTENT_BUTTON_GAP));
         }
 
-        if (!is_vertical && contents_rect.width() < HORIZONTAL_TAB_MIN_CONTENT_WIDTH_FOR_TITLE) {
+        if (!is_vertical && !hover_only_close_slot && contents_rect.width() < HORIZONTAL_TAB_MIN_CONTENT_WIDTH_FOR_TITLE) {
             // A tab too narrow for its title has it cut entirely.
             if (auto* tab = m_tab_widget ? m_tab_widget->tab(index) : nullptr; tab && !tabText(index).isEmpty())
                 tabs_with_cut_titles.set(tab);
@@ -1650,6 +1654,11 @@ void TabBar::paintEvent(QPaintEvent*)
         };
         paint_icon(icon_rect);
         contents_rect.setLeft(icon_rect.right() + HORIZONTAL_TAB_CONTENT_GAP);
+        if (contents_rect.width() <= 0) {
+            if (auto* tab = m_tab_widget ? m_tab_widget->tab(index) : nullptr; tab && !tabText(index).isEmpty())
+                tabs_with_cut_titles.set(tab);
+            continue;
+        }
 
         auto title = tabText(index);
         auto paint_title = [&] {
@@ -3240,6 +3249,7 @@ void TabBar::update_tab_button_geometry()
 
     if (tab_layout() == TabLayout::Horizontal) {
         auto pinned_count = pinned_tab_count();
+        auto minimal_chrome = m_tab_widget && m_tab_widget->minimal_chrome();
         // Buttons are widgets above the tab bar's painting, so the fade at a scrolling end can't cover them. They hide
         // there instead.
         auto visible_left = m_scroll_offset > 0 ? HORIZONTAL_TAB_STRIP_FADE_WIDTH : 0;
@@ -3275,8 +3285,8 @@ void TabBar::update_tab_button_geometry()
             // NB: A tab shows its buttons once it has grown to its width.
             auto is_growing = is_growing_horizontal_tab(index, tab_rect);
 
-            // The close button ends the tab's content, and shows on every tab, so nothing on a tab changes as it is
-            // hovered.
+            // Keep media indicators steady across hover. Plain minimal tabs give the hidden close slot to the title.
+            auto keeps_close_slot = !minimal_chrome || left_button || microphone || camera;
             auto* close_button = tab_close_button(index);
             prepare_button(close_button, TabBarButton::Placement::Tab);
             auto trailing_edge = qRound(content_rect.right());
@@ -3291,20 +3301,20 @@ void TabBar::update_tab_button_geometry()
                     close_button_position.setX(horizontal_tab_close_button_x_in_favicon_place(content_rect, *close_button));
                 if (close_button->pos() != close_button_position)
                     close_button->move(close_button_position);
-                auto show_close_button = !m_tab_widget->minimal_chrome() && !is_dragged && !is_growing && (has_room || replaces_favicon) && is_in_view(close_button);
-                // NB: A close button that stood in the favicon's place hides at once as its tab is deselected, rather
-                //     than fading out over the favicon.
-                if (!show_close_button && !has_room && close_button->isVisible())
+                auto show_close_button = (!minimal_chrome || index == m_hovered_tab_index) && !is_dragged && !is_growing && (has_room || replaces_favicon) && is_in_view(close_button);
+                // Minimal chrome hides immediately, without fading the button over an expanded title. A button
+                // that stood in the favicon's place also hides without fading over it.
+                if (!show_close_button && (minimal_chrome || !has_room) && close_button->isVisible())
                     close_button->hide();
                 if (close_button->property("keyboardSelected").toBool() != is_selected) {
                     close_button->setProperty("keyboardSelected", is_selected);
                     close_button->update();
                 }
                 close_button->set_tab_emphasized(is_selected || index == m_hovered_tab_index);
-                // NB: A close button that takes the favicon's place shows at once, rather than fading in where the
-                //     favicon has already gone.
-                close_button->set_revealed(show_close_button, replaces_favicon ? TabBarButton::Reveal::AtOnce : TabBarButton::Reveal::Fade);
-                if (has_room)
+                // Minimal chrome reveals the button at once as the title's clip changes. A button taking the favicon's
+                // place also shows at once, rather than fading in where the favicon has already gone.
+                close_button->set_revealed(show_close_button, (minimal_chrome || replaces_favicon) ? TabBarButton::Reveal::AtOnce : TabBarButton::Reveal::Fade);
+                if (has_room && (keeps_close_slot || show_close_button))
                     trailing_edge = close_button_position.x() - HORIZONTAL_TAB_CLOSE_BUTTON_GAP;
             }
 

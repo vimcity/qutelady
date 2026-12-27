@@ -20,6 +20,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QVariantAnimation>
 #include <QtCore/qtestsupport_core.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
@@ -130,6 +131,37 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         }
         outln("Restored tab {} in {} ms", index, timer.elapsed());
     }
+    auto& tabs = window.tab_widget();
+    auto* tab_bar = tabs.tab_bar();
+    tabs.set_keyboard_tabs("always");
+    QTest::qWait(300);
+    if (!tabs.minimal_chrome())
+        return Error::from_string_literal("Keyboard fixture must start with minimal chrome");
+    for (int index : { 0, 1 }) {
+        auto* close = tab_bar->tab_close_button(index);
+        if (!close)
+            return Error::from_string_literal("Horizontal tab has no close control");
+        QEvent leave(QEvent::Leave);
+        QApplication::sendEvent(tab_bar, &leave);
+        if (!close->isHidden())
+            return Error::from_string_literal("Minimal tab close control must hide when not hovered");
+        auto position = QPointF(close->geometry().center());
+        QMouseEvent hover(QEvent::MouseMove, position, position, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(tab_bar, &hover);
+        if (!close->isVisible())
+            return Error::from_string_literal("Selected and inactive minimal tabs must reveal close on hover");
+        QApplication::sendEvent(tab_bar, &leave);
+        if (!close->isHidden())
+            return Error::from_string_literal("Minimal tab close control did not hide on pointer leave");
+    }
+    tabs.toggle_keyboard_chrome();
+    if (!QTest::qWaitFor([&] {
+            return tab_bar->tab_close_button(0)->isVisible() && tab_bar->tab_close_button(1)->isVisible();
+        }, 3000))
+        return Error::from_string_literal("Ordinary tabs must retain their always-visible close controls");
+    tabs.toggle_keyboard_chrome();
+    tabs.set_keyboard_tabs("multiple");
+    outln("PASS hover-only close controls on selected and inactive minimal tabs; ordinary controls preserved");
     for (int i = 3; i > 0; --i)
         window.close_tab_without_keeping_it(i);
     outln("PASS repeated keyboard switching across restored tabs");
@@ -508,9 +540,63 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if (Ladybird::KeyboardPalette::blocked_sites() != QStringList { "youtube.com" }
         || !settings.custom_content_blocker_filters().contains("||youtube.com^$document"sv))
         return Error::from_string_literal("Site block failed, duplicated a rule or accepted a path");
+    auto saved_youtube_filters = settings.custom_content_blocker_filters();
     command("unblock-site youtube.com");
-    if (settings.custom_content_blocker_filters() != "! Keep this rule\nexample.test##.banner\n"sv)
-        return Error::from_string_literal("Unblocking damaged unrelated custom filters");
+    if (settings.custom_content_blocker_filters() != saved_youtube_filters
+        || settings.effective_custom_content_blocker_filters().contains("||youtube.com^$document"sv)
+        || !settings.effective_custom_content_blocker_filters().contains("example.test##.banner"sv))
+        return Error::from_string_literal("Session unblock must preserve saved filters and unrelated effective rules");
+    command("block-site youtube.com");
+    if (!settings.effective_custom_content_blocker_filters().contains("||youtube.com^$document"sv))
+        return Error::from_string_literal("Reblocking must clear the session allowance");
+    command("block-site reddit.com");
+    if (!settings.custom_content_blocker_filters().contains("||old.reddit.com^$document"sv)
+        || settings.custom_content_blocker_filters().contains("||reddit.com^$document"sv)
+        || settings.custom_content_blocker_filters().contains("||www.reddit.com^$document"sv))
+        return Error::from_string_literal("Reddit block must target old Reddit without blocking new Reddit");
+    auto saved_reddit_filters = settings.custom_content_blocker_filters();
+    command("unblock-site reddit.com");
+    if (settings.custom_content_blocker_filters() != saved_reddit_filters
+        || settings.effective_custom_content_blocker_filters().contains("||old.reddit.com^$document"sv))
+        return Error::from_string_literal("Reddit session unblock changed saved rules or left the block active");
+    settings.set_custom_content_blocker_filters("! Keep this rule\nexample.test##.banner\n! Ladybird Keyboard site reddit.com\n||reddit.com^$document\n"_string);
+    command("unblock-site reddit.com");
+    if (settings.effective_custom_content_blocker_filters().contains("||reddit.com^$document"sv)
+        || !settings.custom_content_blocker_filters().contains("||reddit.com^$document"sv))
+        return Error::from_string_literal("Legacy Reddit rule must unblock for the session without changing the saved block");
+    command("block-site reddit.com");
+    if (!settings.effective_custom_content_blocker_filters().contains("||reddit.com^$document"sv))
+        return Error::from_string_literal("Legacy Reddit rule must reblock");
+    settings.set_custom_content_blocker_filters("! Keep this rule\nexample.test##.banner\n"_string);
+    QTcpServer block_server;
+    if (!block_server.listen(QHostAddress::LocalHost))
+        return Error::from_string_literal("Cannot listen for session unblock fixture");
+    int block_page_requests = 0;
+    QObject::connect(&block_server, &QTcpServer::newConnection, &block_server, [&] {
+        while (auto* socket = block_server.nextPendingConnection()) {
+            QObject::connect(socket, &QTcpSocket::readyRead, &block_server, [socket, &block_page_requests] {
+                socket->readAll();
+                ++block_page_requests;
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<title>Session allowed</title>");
+                socket->disconnectFromHost();
+            });
+        }
+    });
+    command("block-site 127.0.0.1");
+    command(QString("open http://127.0.0.1:%1/").arg(block_server.serverPort()));
+    if (!QTest::qWaitFor([&] { return first->title().startsWith("Can’t reach 127.0.0.1") && !first->is_loading(); }, 10000) || block_page_requests != 0)
+        return Error::from_string_literal("Saved document rule did not block navigation");
+    command("unblock-site 127.0.0.1");
+    first->view().reload();
+    if (!ready("Session allowed") || block_page_requests == 0) {
+        warnln("requests {} title {} url {}", block_page_requests, ak_string_from_qstring(first->title()), first->url().serialize());
+        return Error::from_string_literal("Session unblock did not allow an actual blocked page after reload");
+    }
+    settings.set_custom_content_blocker_filters("! Keep this rule\nexample.test##.banner\n"_string);
+    first->view().load(*ak_url_from_qurl(QUrl::fromLocalFile(fixture.filePath("form.html"))));
+    if (!ready("Form"))
+        return Error::from_string_literal("Could not restore fixture after session unblock");
+    outln("PASS real document navigation blocked then allowed by session unblock and reload");
     command("search-engine duckduckgo");
     command("search-engine missing-provider");
     if (!settings.search_engine_settings().engine.has_value() || settings.search_engine_settings().engine->name != "DuckDuckGo"sv)
@@ -698,6 +784,13 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         window.resize(old_size);
         QTest::qWait(100);
         for (bool shifted : { false, true }) {
+            key(first->view(), Qt::Key_O, shifted ? "O" : "o", shifted ? Qt::ShiftModifier : Qt::NoModifier);
+            if (!QTest::qWaitFor([&] { return panel->isVisible() && editor->hasFocus(); }, 3000)
+                || editor->findChild<QVariantAnimation*>())
+                return Error::from_string_literal("Address prompt must open immediately without an opacity animation");
+            key(*editor, Qt::Key_Escape);
+        }
+        for (bool shifted : { false, true }) {
             key(first->view(), Qt::Key_B, shifted ? "B" : "b", shifted ? Qt::ShiftModifier : Qt::NoModifier);
             if (!QTest::qWaitFor([&] { return panel->isVisible() && editor->hasFocus(); }, 3000)
                 || !editor->text().startsWith("quickmark-load ") || !rows->isHidden() || rows->count() || panel->height() != editor->height() + 14)
@@ -705,7 +798,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             auto initial_geometry = panel->geometry();
             QTest::qWait(180);
             if (panel->geometry() != initial_geometry)
-                return Error::from_string_literal("Empty quickmarks moved during the opening fade");
+                return Error::from_string_literal("Empty quickmarks moved after opening");
             key(*editor, Qt::Key_Escape);
         }
     }

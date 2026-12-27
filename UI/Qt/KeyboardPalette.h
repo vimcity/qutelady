@@ -12,7 +12,6 @@
 class QBoxLayout;
 class QListWidget;
 class QTimer;
-class QVariantAnimation;
 
 namespace Ladybird {
 
@@ -41,7 +40,6 @@ private:
     Tab& m_tab;
     QBoxLayout& m_layout;
     QWidget* m_panel { nullptr };
-    QVariantAnimation* m_motion { nullptr };
     int m_row_height { 0 };
     int m_results_height { 0 };
     QListWidget* m_rows;

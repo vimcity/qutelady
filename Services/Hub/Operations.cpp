@@ -995,6 +995,12 @@ void hub_update_settings(u64 change_id, Arguments::UpdateSettings& arguments)
     Application::settings().replace_with_json(settings, WebView::Settings::PersistChange::Yes);
 }
 
+void hub_set_session_content_blocker_filter_disabled(Arguments::SetSessionContentBlockerFilterDisabled& arguments)
+{
+    auto& [filter, disabled] = arguments;
+    Application::settings().set_custom_content_blocker_filter_disabled_for_session(move(filter), disabled);
+}
+
 void hub_set_private_force_dark_for_host(Arguments::SetPrivateForceDarkForHost& arguments)
 {
     auto& [host, enabled] = arguments;

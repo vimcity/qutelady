@@ -11,6 +11,7 @@
 #include <AK/JsonValue.h>
 #include <AK/NumericLimits.h>
 #include <AK/Random.h>
+#include <AK/StringBuilder.h>
 #include <AK/Utf16String.h>
 #include <LibCore/GeolocationProvider.h>
 #include <LibCore/StandardPaths.h>
@@ -1891,6 +1892,31 @@ bool Settings::remove_content_blocker_list(StringView identifier)
     for (auto& observer : m_observers)
         observer.content_blocker_settings_changed();
     return true;
+}
+
+String Settings::effective_custom_content_blocker_filters() const
+{
+    if (m_session_disabled_custom_content_blocker_filters.is_empty())
+        return m_custom_content_blocker_filters;
+    StringBuilder builder;
+    for (auto line : m_custom_content_blocker_filters.bytes_as_string_view().split_view('\n', SplitBehavior::KeepEmpty)) {
+        if (m_session_disabled_custom_content_blocker_filters.contains(MUST(String::from_utf8(line))))
+            continue;
+        builder.append(line);
+        builder.append('\n');
+    }
+    return MUST(builder.to_string());
+}
+
+void Settings::set_custom_content_blocker_filter_disabled_for_session(String filter, bool disabled)
+{
+    bool changed = disabled
+        ? m_session_disabled_custom_content_blocker_filters.set(move(filter)) == HashSetResult::InsertedNewEntry
+        : m_session_disabled_custom_content_blocker_filters.remove(filter);
+    if (!changed)
+        return;
+    for (auto& observer : m_observers)
+        observer.content_blocker_settings_changed();
 }
 
 void Settings::set_custom_content_blocker_filters(String filters)

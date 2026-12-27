@@ -10,6 +10,7 @@
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/Icon.h>
+#include <UI/Qt/HubConnection.h>
 #include <UI/Qt/KeyboardBindings.h>
 #include <UI/Qt/KeyboardPageStyle.h>
 #include <UI/Qt/KeyboardPalette.h>
@@ -21,7 +22,6 @@
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SuggestionProvider.h>
-#include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/Theme.h>
 
 #include <QBoxLayout>
@@ -36,7 +36,6 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QTimer>
-#include <QVariantAnimation>
 
 namespace Ladybird {
 
@@ -53,6 +52,13 @@ static bool is_web_url(QUrl const& url)
 static QString site_rule(QString const& host)
 {
     return QString("! Ladybird Keyboard site %1\n||%1^$document").arg(host);
+}
+
+static QStringList site_rule_hosts(QString const& host)
+{
+    if (host == "reddit.com")
+        return { "old.reddit.com" };
+    return { host };
 }
 
 QStringList KeyboardPalette::blocked_sites()
@@ -80,23 +86,34 @@ QString KeyboardPalette::change_blocked_site(QString const& input, bool block)
     if (block && !settings.content_blocker_enabled_for_site(ak_string_from_qstring(host)))
         return tr("Remove the site exception in about:settings#blocking first");
     auto rules = qstring_from_ak_string(settings.custom_content_blocker_filters());
-    auto rule = site_rule(host);
-    if (block) {
-        if (blocked_sites().contains(host))
-            return tr("Already blocked · %1").arg(host);
-        if (!rules.isEmpty() && !rules.endsWith('\n'))
-            rules += '\n';
-        rules += rule + '\n';
-    } else {
-        auto lines = rules.split('\n');
-        auto index = lines.indexOf(rule.section('\n', 0, 0));
-        if (index < 0 || lines.value(index + 1) != rule.section('\n', 1))
-            return tr("No keyboard block for %1").arg(host);
-        lines.remove(index, 2);
-        rules = lines.join('\n');
+    auto lines = rules.split('\n');
+    QStringList matching_filters;
+    auto rule_hosts = site_rule_hosts(host);
+    if (!rule_hosts.contains(host))
+        rule_hosts.append(host);
+    for (auto const& rule_host : rule_hosts) {
+        auto pair = site_rule(rule_host).split('\n');
+        for (qsizetype i = 0; i + 1 < lines.size(); ++i) {
+            if (lines[i] == pair[0] && lines[i + 1] == pair[1])
+                matching_filters.append(pair[1]);
+        }
     }
+    if (!matching_filters.isEmpty()) {
+        for (auto const& filter : matching_filters) {
+            auto rule = ak_string_from_qstring(filter);
+            settings.set_custom_content_blocker_filter_disabled_for_session(rule, !block);
+            HubConnection::the().async_set_session_content_blocker_filter_disabled(AK::move(rule), !block);
+        }
+        return block ? tr("Blocked %1 · applies on next load").arg(host) : tr("Allowed %1 for this session · reload the page").arg(host);
+    }
+    if (!block)
+        return tr("No keyboard block for %1").arg(host);
+    if (!rules.isEmpty() && !rules.endsWith('\n'))
+        rules += '\n';
+    for (auto const& rule_host : site_rule_hosts(host))
+        rules += site_rule(rule_host) + '\n';
     settings.set_custom_content_blocker_filters(ak_string_from_qstring(rules));
-    return block ? tr("Blocked %1 · applies on next load").arg(host) : tr("Removed block for %1").arg(host);
+    return tr("Blocked %1 · applies on next load").arg(host);
 }
 
 QMap<QString, QString> KeyboardPalette::quickmarks()
@@ -312,17 +329,6 @@ void KeyboardPalette::update_style()
         m_layout.removeWidget(m_rows);
         setParent(m_panel);
         m_rows->setParent(m_panel);
-        if (!m_motion) {
-            m_motion = new QVariantAnimation(this);
-            m_motion->setDuration(145);
-            m_motion->setEasingCurve(QEasingCurve::OutCubic);
-            m_motion->setStartValue(0.0);
-            m_motion->setEndValue(1.0);
-            connect(m_motion, &QVariantAnimation::valueChanged, this, [this](QVariant const& value) {
-                if (m_panel)
-                    static_cast<OmnibarPanel*>(m_panel)->set_opacity(value.toReal());
-            });
-        }
     } else if (!floating && m_panel && isHidden()) {
         setParent(&m_tab);
         m_rows->setParent(&m_tab);
@@ -406,14 +412,11 @@ void KeyboardPalette::begin(QString const& initial)
     refresh();
     show();
     if (m_panel) {
-        bool fade = opening && !SystemAppearance::prefers_reduced_motion();
         if (opening) {
             qApp->installEventFilter(this);
-            static_cast<OmnibarPanel*>(m_panel)->set_opacity(fade ? 0.0 : 1.0);
+            static_cast<OmnibarPanel*>(m_panel)->set_opacity(1.0);
         }
         m_panel->show();
-        if (fade)
-            m_motion->start();
         m_panel->raise();
 #if defined(AK_OS_MACOS)
         round_appkit_view_corners(*m_panel, 16, QColor(255, 255, 255, 48));
@@ -429,7 +432,6 @@ void KeyboardPalette::dismiss()
     m_address_timer->stop();
     if (m_panel) {
         qApp->removeEventFilter(this);
-        m_motion->stop();
         m_panel->hide();
     }
     hide();
